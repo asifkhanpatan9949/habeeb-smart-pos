@@ -10,6 +10,8 @@ import {
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
 
+import brandLogoImg from './IMG_20261215_142927_923.jpg';
+
 const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyCaVZmgr2x0pSpvWeYdlXswkYdC51kf1k8",
   authDomain: "habeeb-smart-pos.firebaseapp.com",
@@ -2416,6 +2418,7 @@ function BrandSplashScreen({ onFinish }) {
         phase === 'out' ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
+      {/* Background Deep Crimson Glow */}
       <div
         className="absolute inset-0 opacity-90"
         style={{
@@ -2423,59 +2426,20 @@ function BrandSplashScreen({ onFinish }) {
             'radial-gradient(circle at center, rgba(185,28,28,0.55) 0%, rgba(69,10,10,0.45) 45%, #0D0E12 85%)',
         }}
       />
-      <div
-        className="absolute -inset-20 opacity-20 rotate-[-18deg]"
-        style={{
-          background:
-            'repeating-linear-gradient(90deg, transparent, transparent 110px, rgba(220,38,38,0.35) 110px, rgba(220,38,38,0.35) 160px)',
-        }}
-      />
 
+      {/* Exact Uploaded Brand Image */}
       <div
-        className={`relative z-10 flex flex-col items-center text-center px-6 transition-all duration-700 ease-out ${
-          phase === 'in' ? 'scale-90 opacity-0 translate-y-4' : 'scale-100 opacity-100 translate-y-0'
+        className={`relative z-10 flex flex-col items-center justify-center px-4 transition-all duration-700 ease-out ${
+          phase === 'in' ? 'scale-90 opacity-0' : 'scale-100 opacity-100'
         }`}
       >
-        <div className="relative mb-3 flex items-center justify-center">
-          <div className="absolute w-24 h-24 rounded-full bg-[#F59E0B]/20 blur-xl animate-pulse" />
-          <svg
-            viewBox="0 0 120 70"
-            className="w-24 h-14 drop-shadow-[0_0_18px_rgba(245,158,11,0.65)]"
-          >
-            <circle cx="18" cy="24" r="3" fill="#FFFFFF" className="animate-ping" style={{ animationDuration: '2s' }} />
-            <circle cx="12" cy="42" r="2.2" fill="#F59E0B" />
-            <circle cx="102" cy="24" r="3" fill="#FFFFFF" className="animate-ping" style={{ animationDuration: '2.2s' }} />
-            <circle cx="108" cy="42" r="2.2" fill="#F59E0B" />
-            <path
-              d="M28 52 L22 22 L44 36 L60 12 L76 36 L98 22 L92 52 Z"
-              fill="none"
-              stroke="#F59E0B"
-              strokeWidth="4.5"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-            <line x1="28" y1="58" x2="92" y2="58" stroke="#FFFFFF" strokeWidth="3.5" strokeLinecap="round" />
-          </svg>
-        </div>
+        <img
+          src={brandLogoImg}
+          alt="HABEEB FRIED CHICKEN"
+          className="w-full max-w-md rounded-2xl shadow-[0_0_50px_rgba(220,38,38,0.65)] border border-[#F59E0B]/40 object-contain"
+        />
 
-        <h1
-          className="text-5xl sm:text-6xl font-black tracking-wider text-white leading-none"
-          style={{ textShadow: '0 6px 30px rgba(220,38,38,0.85)' }}
-        >
-          HABEEB
-        </h1>
-
-        <div className="mt-2 px-5 py-1.5 rounded-lg bg-gradient-to-r from-[#991B1B] via-[#DC2626] to-[#991B1B] border border-[#F59E0B]/40 shadow-2xl">
-          <span className="text-2xl sm:text-3xl font-black tracking-[0.12em] text-white">
-            FRIED CHICKEN
-          </span>
-        </div>
-
-        <p className="mt-4 text-sm sm:text-base font-bold tracking-[0.15em] text-[#F59E0B] italic">
-          Fresh • Juicy • Crispy • Crunchy
-        </p>
-
-        <div className="mt-8 w-44 h-1 rounded-full bg-white/15 overflow-hidden">
+        <div className="mt-6 w-44 h-1 rounded-full bg-white/15 overflow-hidden">
           <div className="h-full bg-gradient-to-r from-[#DC2626] via-[#F59E0B] to-white animate-pulse w-full" />
         </div>
       </div>
