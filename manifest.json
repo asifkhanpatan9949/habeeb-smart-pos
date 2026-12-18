@@ -7,9 +7,14 @@
   "theme_color": "#0D0E12",
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/1046/1046784.png",
+      "src": "https://raw.githubusercontent.com/asifkhanpatan9949/habeeb-smart-pos/main/IMG_20261215_142927_923.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/asifkhanpatan9949/habeeb-smart-pos/main/IMG_20261215_142927_923.jpg",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/jpeg"
     }
   ]
 }
