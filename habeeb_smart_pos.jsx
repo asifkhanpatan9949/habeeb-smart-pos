@@ -7,6 +7,19 @@ import {
   Settings, UtensilsCrossed, SlidersHorizontal, Image as ImageIcon,
   Scale, AlertTriangle, MessageCircle, Cloud, Home, FileText, Package
 } from 'lucide-react';
+import { initializeApp, getApps } from 'firebase/app';
+import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
+
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCaVZmgr2x0pSpvWeYdlXswkYdC51kf1k8",
+  authDomain: "habeeb-smart-pos.firebaseapp.com",
+  projectId: "habeeb-smart-pos",
+  storageBucket: "habeeb-smart-pos.firebasestorage.app",
+  messagingSenderId: "612278906143",
+  appId: "1:612278906143:web:304b041d60d2b6d336d42a",
+  measurementId: "G-HHSGB6GECF"
+};
+
 
 // ==========================================
 // 1. SHOP IDENTITY & CONSTANTS (INTEGER PAISE)
