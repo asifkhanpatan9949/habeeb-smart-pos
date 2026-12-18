@@ -54,7 +54,6 @@ const STAFF_ROLES = [
   { id: 'staff', name: 'Staff', pin: '3333', badge: 'text-[#10B981] bg-emerald-950/50 border-[#10B981]/60' },
 ];
 
-};
 
 const DEFAULT_MENU = [
   {
