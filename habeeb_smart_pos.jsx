@@ -1190,9 +1190,6 @@ export default function App() {
                 addAuditLog('SWIGGY_ORDER', `Added Swiggy #${order.swiggyOrderId}`);
                 showToast(`Swiggy order #${order.swiggyOrderId} saved`);
               }}
-                        {activeTab === 'logs' && (
-            <StaffLogsView roles={STAFF_ROLES} activeSessions={activeSessions} loginLogs={loginLogs} bills={bills} />
-          )}
 
               onUpdateStatus={(id, status) => {
                 setSwiggyOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
@@ -1204,6 +1201,10 @@ export default function App() {
               }}
             />
           )}
+                    {activeTab === 'logs' && (
+            <StaffLogsView roles={STAFF_ROLES} activeSessions={activeSessions} loginLogs={loginLogs} bills={bills} />
+          )}
+
         </main>
       </div>
 
