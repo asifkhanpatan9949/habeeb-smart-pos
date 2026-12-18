@@ -443,6 +443,74 @@ export default function App() {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+    // ==========================================
+  // FIREBASE REAL-TIME 3-PHONE SYNC
+  // ==========================================
+  const [syncReady, setSyncReady] = useState(false);
+  const [dbRef, setDbRef] = useState(null);
+  const isRemoteUpdate = useRef(false);
+
+  // 1. Connect to Firebase Firestore & Listen for live updates from other phones
+  useEffect(() => {
+    let activeConfig = DEFAULT_FIREBASE_CONFIG;
+    if (firebaseCfg && typeof firebaseCfg === 'string' && firebaseCfg.trim().startsWith('{')) {
+      try {
+        activeConfig = JSON.parse(firebaseCfg);
+      } catch {
+        activeConfig = DEFAULT_FIREBASE_CONFIG;
+      }
+    }
+    if (!activeConfig?.apiKey || !activeConfig?.projectId) return;
+
+    try {
+      const app = getApps().length === 0 ? initializeApp(activeConfig) : getApps()[0];
+      const db = getFirestore(app);
+      setDbRef(db);
+
+      const posDocRef = doc(db, 'pos_sync', 'habeeb_main_store');
+      const unsub = onSnapshot(posDocRef, (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          isRemoteUpdate.current = true;
+          if (Array.isArray(data.bills)) setBills(data.bills);
+          if (Array.isArray(data.customers)) setCustomers(data.customers);
+          if (Array.isArray(data.ledger)) setLedger(data.ledger);
+          if (Array.isArray(data.swiggyOrders)) setSwiggyOrders(data.swiggyOrders);
+          if (data.stock && typeof data.stock === 'object') setStock(data.stock);
+          if (Array.isArray(data.openingLogs)) setOpeningLogs(data.openingLogs);
+          if (Array.isArray(data.menu)) setMenu(data.menu);
+          setTimeout(() => { isRemoteUpdate.current = false; }, 300);
+        }
+        setSyncReady(true);
+      }, (err) => {
+        console.error('Firebase sync read error:', err);
+        setSyncReady(true);
+      });
+
+      return () => unsub();
+    } catch (err) {
+      console.error('Firebase init error:', err);
+    }
+  }, [firebaseCfg]);
+
+  // 2. Push local changes to Firebase Firestore whenever Bills / Stock / Udhaar change
+  useEffect(() => {
+    if (!dbRef || !syncReady || isRemoteUpdate.current) return;
+    const posDocRef = doc(dbRef, 'pos_sync', 'habeeb_main_store');
+    const timer = setTimeout(() => {
+      setDoc(posDocRef, {
+        bills,
+        customers,
+        ledger,
+        swiggyOrders,
+        stock,
+        openingLogs,
+        menu,
+        updatedAt: new Date().toISOString(),
+      }, { merge: true }).catch((err) => console.error('Firebase write error:', err));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [dbRef, syncReady, bills, customers, ledger, swiggyOrders, stock, openingLogs, menu]);
 
   // Daily Opening Raw Chicken Stock Prompt (first time opening each day)
   useEffect(() => {
