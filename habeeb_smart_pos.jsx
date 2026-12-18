@@ -44,6 +44,16 @@ const STORAGE_KEYS = {
   FIREBASE_CFG: 'hfc_pos_firebase_cfg_v3',
   LAST_OPEN_PROMPT: 'hfc_pos_last_open_prompt_v3',
   SETTINGS: 'hfc_pos_settings_v3',
+    LOGIN_LOGS: 'hfc_pos_login_logs_v3',
+  ACTIVE_SESSIONS: 'hfc_pos_active_sessions_v3',
+};
+
+const STAFF_ROLES = [
+  { id: 'proprietor', name: 'Proprietor', pin: '1111', badge: 'text-[#F59E0B] bg-amber-950/50 border-[#F59E0B]/60' },
+  { id: 'manager', name: 'Manager', pin: '2222', badge: 'text-sky-400 bg-sky-950/50 border-sky-400/60' },
+  { id: 'staff', name: 'Staff', pin: '3333', badge: 'text-[#10B981] bg-emerald-950/50 border-[#10B981]/60' },
+];
+
 };
 
 const DEFAULT_MENU = [
@@ -443,6 +453,10 @@ export default function App() {
   const [stock, setStock] = useState(() => safeLoad(STORAGE_KEYS.STOCK, DEFAULT_STOCK));
   const [openingLogs, setOpeningLogs] = useState(() => safeLoad(STORAGE_KEYS.OPENING_LOGS, []));
   const [auditLogs, setAuditLogs] = useState(() => safeLoad(STORAGE_KEYS.AUDIT_LOGS, []));
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loginLogs, setLoginLogs] = useState(() => safeLoad(STORAGE_KEYS.LOGIN_LOGS, []));
+  const [activeSessions, setActiveSessions] = useState(() => safeLoad(STORAGE_KEYS.ACTIVE_SESSIONS, {}));
+
   const [firebaseCfg, setFirebaseCfg] = useState(() => safeLoad(STORAGE_KEYS.FIREBASE_CFG, ''));
   const [settings, setSettings] = useState(() => safeLoad(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS));
 
@@ -469,6 +483,9 @@ export default function App() {
   const [udhaarPrompt, setUdhaarPrompt] = useState(null);
 
   // Persist to localStorage
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.LOGIN_LOGS, JSON.stringify(loginLogs)); }, [loginLogs]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSIONS, JSON.stringify(activeSessions)); }, [activeSessions]);
+
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(menu)); }, [menu]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills)); }, [bills]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers)); }, [customers]);
@@ -521,6 +538,9 @@ export default function App() {
           if (data.stock && typeof data.stock === 'object') setStock(data.stock);
           if (Array.isArray(data.openingLogs)) setOpeningLogs(data.openingLogs);
           if (Array.isArray(data.menu)) setMenu(data.menu);
+          if (Array.isArray(data.loginLogs)) setLoginLogs(data.loginLogs);
+          if (data.activeSessions && typeof data.activeSessions === 'object') setActiveSessions(data.activeSessions);
+
           setTimeout(() => { isRemoteUpdate.current = false; }, 300);
         }
         setSyncReady(true);
@@ -548,6 +568,9 @@ export default function App() {
         stock,
         openingLogs,
         menu,
+        loginLogs,
+        activeSessions,
+
         updatedAt: new Date().toISOString(),
       }, { merge: true }).catch((err) => console.error('Firebase write error:', err));
     }, 350);
@@ -568,6 +591,36 @@ export default function App() {
     setToast({ message, type });
     setTimeout(() => setToast(null), 2600);
   };
+    const handleRoleLogin = (role) => {
+    const loginTime = new Date().toISOString();
+    const sessionId = `sess_${Date.now()}`;
+    setCurrentUser({ id: role.id, name: role.name, loginAt: loginTime, sessionId });
+    setActiveSessions((prev) => ({
+      ...prev,
+      [role.id]: { name: role.name, status: 'Active', loginAt: loginTime, sessionId },
+    }));
+    setLoginLogs((prev) => [
+      { id: sessionId, roleId: role.id, roleName: role.name, loginAt: loginTime, logoutAt: null, status: 'Active' },
+      ...prev,
+    ]);
+    showToast(`Logged in as ${role.name}`);
+  };
+
+  const handleRoleLogout = () => {
+    if (!currentUser) return;
+    const logoutTime = new Date().toISOString();
+    setActiveSessions((prev) => {
+      const next = { ...prev };
+      delete next[currentUser.id];
+      return next;
+    });
+    setLoginLogs((prev) =>
+      prev.map((l) => (l.id === currentUser.sessionId ? { ...l, logoutAt: logoutTime, status: 'Logged Out' } : l))
+    );
+    showToast(`${currentUser.name} logged out`);
+    setCurrentUser(null);
+  };
+
 
   const addAuditLog = (action, details) => {
     setAuditLogs((prev) => [
@@ -724,6 +777,9 @@ export default function App() {
       customerName: paymentPayload.customerName || '',
       note: paymentPayload.note || '',
       status: 'COMPLETED',
+      createdBy: currentUser?.name || 'Proprietor',
+      createdById: currentUser?.id || 'proprietor',
+
       cancelReason: '',
     };
 
@@ -931,7 +987,12 @@ export default function App() {
     { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
     { id: 'udhaar', label: 'Udhaar', icon: Users },
     { id: 'swiggy', label: 'Swiggy', icon: Bike },
+    { id: 'logs', label: 'Logs', icon: Clock },
+
   ];
+  if (!showSplash && !currentUser) {
+    return <PinLoginScreen roles={STAFF_ROLES} activeSessions={activeSessions} onLogin={handleRoleLogin} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#0D0E12] text-white font-sans flex selection:bg-[#DC2626] selection:text-white">
@@ -1010,6 +1071,17 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+                        {currentUser && (
+              <button
+                onClick={handleRoleLogout}
+                className="bg-[#16181E] hover:bg-[#1F222A] border border-[#F59E0B]/60 text-[#F59E0B] text-[10px] sm:text-xs font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1"
+                title="Switch Counter User"
+              >
+                <span>🟢 {currentUser.name}</span>
+                <span className="text-zinc-400">• Switch</span>
+              </button>
+            )}
+
             <button
               onClick={() => setOpeningStockModalOpen(true)}
               className="bg-[#16181E] hover:bg-[#1F222A] border border-[#2A2D38] text-[10px] sm:text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5"
@@ -1119,6 +1191,10 @@ export default function App() {
                 addAuditLog('SWIGGY_ORDER', `Added Swiggy #${order.swiggyOrderId}`);
                 showToast(`Swiggy order #${order.swiggyOrderId} saved`);
               }}
+                        {activeTab === 'logs' && (
+            <StaffLogsView roles={STAFF_ROLES} activeSessions={activeSessions} loginLogs={loginLogs} bills={bills} />
+          )}
+
               onUpdateStatus={(id, status) => {
                 setSwiggyOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
                 showToast(`Order marked ${status}`);
@@ -1153,7 +1229,7 @@ export default function App() {
 
       {/* MOBILE BOTTOM NAV */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#16181E]/95 backdrop-blur border-t border-[#2A2D38] px-1 py-1.5">
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-7 gap-0.5">
           {navItems.map((nav) => {
             const Icon = nav.icon;
             const active = activeTab === nav.id;
@@ -2102,7 +2178,8 @@ function RecordsView({ bills, onSelectBill, onShowToast }) {
                 <span className="font-mono font-black text-xs text-[#F59E0B]">{b.id}</span>
                 {b.status === 'CANCELLED' && <span className="text-[9px] font-black bg-red-950 text-red-300 px-1.5 py-0.5 rounded">CANCELLED</span>}
               </div>
-              <div className="text-[11px] text-zinc-400 mt-0.5">{b.displayDate} • {b.displayTime} • {b.primaryMethod}</div>
+              <div className="text-[11px] text-zinc-400 mt-0.5">{b.displayDate} • {b.displayTime} • {b.primaryMethod} • <span className="text-[#F59E0B] font-bold">By: {b.createdBy || 'Proprietor'}</span>
+</div>
             </div>
             <div className="text-right">
               <div className={`font-black text-base ${b.status === 'CANCELLED' ? 'line-through text-zinc-500' : 'text-white'}`}>{formatINR(b.netPaise)}</div>
@@ -2447,6 +2524,144 @@ function BrandSplashScreen({ onFinish }) {
       <p className="absolute bottom-6 text-[10px] tracking-[0.2em] uppercase text-zinc-400/80">
         Tap anywhere to enter
       </p>
+    </div>
+  );
+}
+// ==========================================
+// 3-ROLE PIN LOGIN SCREEN
+// ==========================================
+function PinLoginScreen({ roles, activeSessions, onLogin }) {
+  const [selectedRole, setSelectedRole] = useState(roles[0]);
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (pin === selectedRole.pin) {
+      setError('');
+      setPin('');
+      onLogin(selectedRole);
+    } else {
+      setError('Wrong PIN! Dobara try karein.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0D0E12] text-white flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-[#16181E] border border-[#2A2D38] rounded-3xl p-6 shadow-2xl space-y-5">
+        <div className="text-center">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#DC2626] to-[#B91C1C] flex items-center justify-center mx-auto mb-3 border border-[#F59E0B]/50">
+            <Flame className="w-6 h-6 text-[#F59E0B]" />
+          </div>
+          <h1 className="text-lg font-black">HABEEB <span className="text-[#F59E0B]">FRIED CHICKEN</span></h1>
+          <p className="text-xs text-zinc-400 mt-1">Counter Role chunein aur PIN dalein</p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          {roles.map((r) => {
+            const isActiveNow = !!activeSessions?.[r.id];
+            const isSelected = selectedRole.id === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => { setSelectedRole(r); setPin(''); setError(''); }}
+                className={`p-2.5 rounded-xl border text-center transition-all ${
+                  isSelected ? r.badge : 'bg-[#0D0E12] border-[#2A2D38] text-zinc-400'
+                }`}
+              >
+                <div className="text-xs font-black">{r.name}</div>
+                <div className="text-[9px] mt-1">{isActiveNow ? '🟢 Active' : '⚪ Offline'}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder={`Enter ${selectedRole.name} PIN`}
+            className="w-full bg-[#0D0E12] border-2 border-[#2A2D38] focus:border-[#F59E0B] rounded-2xl px-4 py-3 text-center text-2xl font-black tracking-[0.4em] outline-none"
+          />
+          {error && <p className="text-xs text-red-400 text-center font-bold">{error}</p>}
+          <button
+            type="submit"
+            className="w-full bg-gradient-to-r from-[#B91C1C] to-[#DC2626] font-black py-3.5 rounded-2xl text-sm shadow-lg"
+          >
+            LOGIN AS {selectedRole.name.toUpperCase()}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// STAFF ACTIVITY & LOGIN LOGS VIEW
+// ==========================================
+function StaffLogsView({ roles, activeSessions, loginLogs, bills }) {
+  const today = getTodayISO();
+  const todayBills = bills.filter((b) => b.date === today && b.status !== 'CANCELLED');
+
+  return (
+    <div className="space-y-4 max-w-4xl mx-auto">
+      <h2 className="text-lg font-black flex items-center gap-2"><Clock className="w-5 h-5 text-[#F59E0B]" /> Counter Activity & Login Logs</h2>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {roles.map((r) => {
+          const sess = activeSessions?.[r.id];
+          const roleBills = todayBills.filter((b) => (b.createdById || 'proprietor') === r.id);
+          const roleSales = roleBills.reduce((s, b) => s + b.netPaise, 0);
+          return (
+            <div key={r.id} className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-4 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="font-black text-sm">{r.name}</span>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${sess ? 'bg-emerald-950 text-[#10B981] border border-[#10B981]/50' : 'bg-zinc-900 text-zinc-400'}`}>
+                  {sess ? '🟢 ACTIVE NOW' : '⚪ OFFLINE'}
+                </span>
+              </div>
+              {sess && (
+                <div className="text-[11px] text-zinc-400">
+                  Logged in: {formatDateTime(sess.loginAt).displayTime}
+                </div>
+              )}
+              <div className="pt-2 border-t border-[#2A2D38] flex justify-between text-xs font-bold">
+                <span className="text-zinc-400">Today's Bills: {roleBills.length}</span>
+                <span className="text-[#F59E0B]">{formatINR(roleSales)}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-4 space-y-2.5">
+        <h3 className="text-sm font-black text-[#F59E0B]">Login & Shift History</h3>
+        {loginLogs.length === 0 ? (
+          <p className="text-xs text-zinc-500">No login records yet.</p>
+        ) : (
+          loginLogs.slice(0, 30).map((log) => {
+            const inDt = formatDateTime(log.loginAt);
+            const outDt = log.logoutAt ? formatDateTime(log.logoutAt) : null;
+            return (
+              <div key={log.id} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl p-3 flex justify-between items-center text-xs">
+                <div>
+                  <div className="font-black text-white">{log.roleName}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    In: {inDt.displayDate} {inDt.displayTime} {outDt ? `• Out: ${outDt.displayTime}` : '• Currently Active'}
+                  </div>
+                </div>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${log.status === 'Active' ? 'text-[#10B981] bg-emerald-950/60' : 'text-zinc-400 bg-zinc-900'}`}>
+                  {log.status}
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }
