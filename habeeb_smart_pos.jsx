@@ -1167,7 +1167,8 @@ export default function App() {
           )}
 
           {activeTab === 'dashboard' && (
-            <DashboardView bills={bills} customers={customers} stock={stock} />
+            <DashboardView bills={bills} customers={customers} stock={stock} openingLogs={openingLogs} stock={stock}
+/>
           )}
 
           {activeTab === 'udhaar' && (
@@ -2034,7 +2035,7 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
 // ==========================================
 // 9. DASHBOARD, RECORDS, UDHAAR, SWIGGY, MENU, SETTINGS
 // ==========================================
-function DashboardView({ bills, customers, stock }) {
+function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
   const stats = useMemo(() => {
     const today = getTodayISO();
     const activeBills = bills.filter((b) => b.status !== 'CANCELLED');
@@ -2058,12 +2059,107 @@ function DashboardView({ bills, customers, stock }) {
     const bestSellers = Object.entries(itemMap).sort((a, b) => b[1] - a[1]).slice(0, 5);
     return { todayGross, todayDiscount, todayNet, billCount: todayBills.length, cashCol, upiCol, swiggyCol, totalOutstanding, bestSellers, maxVal: bestSellers[0]?.[1] || 1 };
   }, [bills, customers]);
+    const todayISO = getTodayISO();
+  const todayValidBills = bills.filter((b) => b.date === todayISO && b.status !== 'CANCELLED');
+  const todaySalesPaise = todayValidBills.reduce((s, b) => s + b.netPaise, 0);
+  const todayCashPaise = todayValidBills.reduce(
+    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Cash').reduce((a, p) => a + p.amountPaise, 0),
+    0
+  );
+  const todayUpiPaise = todayValidBills.reduce(
+    (s, b) => s + (b.payments || []).filter((p) => p.method === 'PhonePe UPI').reduce((a, p) => a + p.amountPaise, 0),
+    0
+  );
+  const todayUdhaarPaise = todayValidBills.reduce(
+    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Udhaar').reduce((a, p) => a + p.amountPaise, 0),
+    0
+  );
+  const todaySwiggyPaise = todayValidBills.reduce(
+    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Swiggy Online').reduce((a, p) => a + p.amountPaise, 0),
+    0
+  );
+
+  // Today's Raw Chicken Cost from Opening Stock Logs
+  const todayOpening = openingLogs.find((log) => log.date === todayISO);
+  const openingCostRupees = todayOpening
+    ? (Number(todayOpening.normalKg || 0) * Number(todayOpening.normalRate || 0)) +
+      (Number(todayOpening.bonelessKg || 0) * Number(todayOpening.bonelessRate || 0))
+    : 0;
+  const openingCostPaise = Math.round(openingCostRupees * 100);
+  const estProfitPaise = todaySalesPaise - openingCostPaise;
+  const marginPct = todaySalesPaise > 0 ? Math.round((estProfitPaise / todaySalesPaise) * 100) : 0;
+
+  // Role-wise bill count
+  const propCount = todayValidBills.filter((b) => (b.createdById || 'proprietor') === 'proprietor').length;
+  const mgrCount = todayValidBills.filter((b) => b.createdById === 'manager').length;
+  const staffCount = todayValidBills.filter((b) => b.createdById === 'staff').length;
+
+  const handleSendClosingReport = () => {
+    const remNormal = ((stock?.normalGrams || 0) / 1000).toFixed(2);
+    const remBoneless = ((stock?.bonelessGrams || 0) / 1000).toFixed(2);
+    const reportLines = [
+      `*HABEEB FRIED CHICKEN — DAILY CLOSING REPORT*`,
+      `Date: ${todayISO}`,
+      `----------------------------`,
+      `*Total Bills:* ${todayValidBills.length} (Prop: ${propCount} | Mgr: ${mgrCount} | Staff: ${staffCount})`,
+      `*Total Sales:* ${formatINR(todaySalesPaise)}`,
+      `  • Cash: ${formatINR(todayCashPaise)}`,
+      `  • PhonePe UPI: ${formatINR(todayUpiPaise)}`,
+      `  • Swiggy Online: ${formatINR(todaySwiggyPaise)}`,
+      `  • Udhaar: ${formatINR(todayUdhaarPaise)}`,
+      `----------------------------`,
+      `*Raw Chicken Cost:* ${formatINR(openingCostPaise)}`,
+      `*Est. Gross Profit:* ${formatINR(estProfitPaise)} (${marginPct}%)`,
+      `*Closing Stock:* Normal ${remNormal} kg | Boneless ${remBoneless} kg`,
+    ].join('\n');
+
+    window.open(`https://wa.me/919392794379?text=${encodeURIComponent(reportLines)}`, '_blank');
+  };
+
 
   const radius = 78, circ = 2 * Math.PI * radius;
   const dashOffset = circ * (1 - Math.min(1, stats.todayNet / 1000000));
 
   return (
     <div className="space-y-4 max-w-4xl mx-auto">
+            {/* DAILY PROFIT & CLOSE SHOP WHATSAPP REPORT CARD */}
+      <div className="bg-gradient-to-br from-[#16181E] to-[#1E1316] border border-[#F59E0B]/40 rounded-2xl p-4 space-y-3 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-black text-[#F59E0B]">
+              Today&apos;s Profit &amp; Closing Summary
+            </div>
+            <div className="text-xs text-zinc-400 mt-0.5">
+              Sales {formatINR(todaySalesPaise)} − Chicken Cost {formatINR(openingCostPaise)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleSendClosingReport}
+            className="bg-[#10B981] hover:bg-emerald-500 text-black font-black text-xs px-3.5 py-2.5 rounded-xl shadow-lg flex items-center gap-1.5"
+          >
+            <span>📲 Close Shop &amp; Send WhatsApp Report</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10">
+          <div className="bg-[#0D0E12]/80 rounded-xl p-2.5 border border-[#2A2D38]">
+            <div className="text-[10px] text-zinc-400 font-bold">Chicken Cost</div>
+            <div className="text-sm font-black text-red-400 mt-0.5">{formatINR(openingCostPaise)}</div>
+          </div>
+          <div className="bg-[#0D0E12]/80 rounded-xl p-2.5 border border-[#2A2D38]">
+            <div className="text-[10px] text-zinc-400 font-bold">Est. Profit</div>
+            <div className={`text-sm font-black mt-0.5 ${estProfitPaise >= 0 ? 'text-[#10B981]' : 'text-red-400'}`}>
+              {formatINR(estProfitPaise)}
+            </div>
+          </div>
+          <div className="bg-[#0D0E12]/80 rounded-xl p-2.5 border border-[#2A2D38]">
+            <div className="text-[10px] text-zinc-400 font-bold">Margin</div>
+            <div className="text-sm font-black text-[#F59E0B] mt-0.5">{marginPct}%</div>
+          </div>
+        </div>
+      </div>
+
       <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-[#F59E0B]" /> Live Analytics</h2>
       <div className="bg-[#16181E] border border-[#2A2D38] rounded-3xl p-6 flex flex-col items-center">
         <div className="relative w-48 h-48 flex items-center justify-center">
