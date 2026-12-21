@@ -468,6 +468,7 @@ export default function App() {
   // Cart
   const [cart, setCart] = useState([]);
   const [discountInput, setDiscountInput] = useState('');
+  const [editingBillMeta, setEditingBillMeta] = useState(null);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
 
   // Modals
@@ -745,10 +746,16 @@ export default function App() {
   const pendingBillId = useMemo(() => generateBillId(bills), [bills]);
 
   // Complete & Save Bill + Deduct Raw Chicken Stock + Play Sound + Success Overlay
-  const handleCompleteBill = (paymentPayload) => {
-    const newBillId = generateBillId(bills);
-    const createdAt = new Date().toISOString();
-    const { dateKey, monthKey, displayDate, displayTime } = formatDateTime(createdAt);
+ const newBillId = editingBillMeta ? `${editingBillMeta.id}-ED` : generateBillId(bills);
+    const createdAt = editingBillMeta ? editingBillMeta.createdAt : new Date().toISOString();
+    const { dateKey, monthKey, displayDate, displayTime } = editingBillMeta
+      ? {
+          dateKey: editingBillMeta.date,
+          monthKey: editingBillMeta.monthKey || editingBillMeta.date.slice(0, 7),
+          displayDate: editingBillMeta.displayDate,
+          displayTime: editingBillMeta.displayTime,
+        }
+      : formatDateTime(createdAt);
 
     const billRecord = {
       id: newBillId,
@@ -858,6 +865,7 @@ export default function App() {
     addAuditLog('BILL_CREATED', `${newBillId} • ${formatINR(netPayablePaise)} • ${paymentPayload.primaryMethod}`);
     setCart([]);
     setDiscountInput('');
+  setEditingBillMeta(null);
     setCheckoutOpen(false);
     setCartDrawerOpen(false);
 
@@ -1008,6 +1016,14 @@ export default function App() {
       cartId: `edit_${Date.now()}_${idx}`,
     }));
     setCart(restoredCart);
+    setEditingBillMeta({
+      id: bill.id,
+      createdAt: bill.createdAt,
+      date: bill.date,
+      monthKey: bill.monthKey,
+      displayDate: bill.displayDate,
+      displayTime: bill.displayTime,
+    });
     if (bill.orderSource && bill.orderSource !== 'Swiggy') setOrderType(bill.orderSource);
     setDiscountInput(bill.discountPaise > 0 ? String(Math.round(bill.discountPaise / 100)) : '');
 
@@ -1341,7 +1357,7 @@ export default function App() {
           bill={successBill}
           onGetReceipt={() => nativeShareText(`Bill ${successBill.id} - ${SHOP_NAME}`, formatReceiptText(successBill), showToast)}
           onHome={() => { setSuccessBill(null); setActiveTab('dashboard'); }}
-          onNewOrder={() => { setSuccessBill(null); setActiveTab('billing'); }}
+          onNewOrder={() => { setSuccessBill(null); setEditingBillMeta(null); setActiveTab('billing'); }}
         />
       )}
 
