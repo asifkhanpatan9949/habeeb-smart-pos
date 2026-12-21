@@ -978,6 +978,44 @@ export default function App() {
     setSelectedBillDetail((prev) => (prev && prev.id === billId ? { ...prev, status: 'CANCELLED', cancelReason: reason } : prev));
     showToast(`Bill ${billId} cancelled`, 'error');
   };
+  const handleEditBill = (bill) => {
+    if (!bill || bill.status === 'CANCELLED') return;
+
+    // 1. Restore chicken stock from old bill
+    setStock((prev) => {
+      let norm = prev.normalGrams || 0;
+      let bone = prev.bonelessGrams || 0;
+      (bill.items || []).forEach((it) => {
+        const grams = it.type === 'weight' ? (it.weightGrams || 0) : (it.deductGrams || 0) * (it.qty || 1);
+        if (it.chickenPool === 'normal') norm += grams;
+        if (it.chickenPool === 'boneless') bone += grams;
+      });
+      return { ...prev, normalGrams: norm, bonelessGrams: bone };
+    });
+
+    // 2. Mark old bill as CANCELLED (Edited) so sales don't double-count
+    setBills((prev) =>
+      prev.map((b) =>
+        b.id === bill.id
+          ? { ...b, status: 'CANCELLED', cancelReason: 'Edited & re-billed', cancelledAt: new Date().toISOString() }
+          : b
+      )
+    );
+
+    // 3. Load bill items back into Cart & open Billing tab
+    const restoredCart = (bill.items || []).map((it, idx) => ({
+      ...it,
+      cartId: `edit_${Date.now()}_${idx}`,
+    }));
+    setCart(restoredCart);
+    if (bill.orderSource && bill.orderSource !== 'Swiggy') setOrderType(bill.orderSource);
+    setDiscountInput(bill.discountPaise > 0 ? String(Math.round(bill.discountPaise / 100)) : '');
+
+    addAuditLog('BILL_EDITED', `Edited ${bill.id}`);
+    setSelectedBillDetail(null);
+    setActiveTab('billing');
+    showToast(`Bill ${bill.id} loaded in Cart — edit & save!`);
+  };
 
   const navItems = [
     { id: 'billing', label: 'Billing', icon: ShoppingBag },
@@ -1336,6 +1374,7 @@ export default function App() {
           bill={selectedBillDetail}
           onClose={() => setSelectedBillDetail(null)}
           onCancelBill={handleCancelBill}
+          onEditBill={handleEditBill}
           onShare={() => nativeShareText(`Bill ${selectedBillDetail.id}`, formatReceiptText(selectedBillDetail), showToast)}
           onPrint={() => window.print?.()}
         />
@@ -2288,7 +2327,7 @@ function RecordsView({ bills, onSelectBill, onShowToast }) {
   );
 }
 
-function BillDetailModal({ bill, onClose, onCancelBill, onShare, onPrint }) {
+function BillDetailModal({ bill, onClose, onCancelBill, onEditBill, onShare, onPrint }) {
   const [reason, setReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
 
