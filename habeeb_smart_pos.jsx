@@ -746,6 +746,7 @@ export default function App() {
   const pendingBillId = useMemo(() => generateBillId(bills), [bills]);
 
   // Complete & Save Bill + Deduct Raw Chicken Stock + Play Sound + Success Overlay
+  const handleCompleteBill = (paymentPayload) => {
  const newBillId = editingBillMeta ? `${editingBillMeta.id}-ED` : generateBillId(bills);
     const createdAt = editingBillMeta ? editingBillMeta.createdAt : new Date().toISOString();
     const { dateKey, monthKey, displayDate, displayTime } = editingBillMeta
@@ -1221,7 +1222,7 @@ export default function App() {
           )}
 
           {activeTab === 'dashboard' && (
-            <DashboardView bills={bills} customers={customers} stock={stock} openingLogs={openingLogs} stock={stock}
+            <DashboardView bills={bills} customers={customers} openingLogs={openingLogs} stock={stock}
 />
           )}
 
