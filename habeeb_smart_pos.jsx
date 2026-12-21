@@ -2351,6 +2351,14 @@ function BillDetailModal({ bill, onClose, onCancelBill, onEditBill, onShare, onP
             <div className="flex justify-between font-black text-base text-[#F59E0B]"><span>Net Total</span><span>{formatINR(bill.netPaise)}</span></div>
           </div>
         </div>
+        {bill.status !== 'CANCELLED' && onEditBill && (
+          <button
+            onClick={() => onEditBill(bill)}
+            className="w-full mb-2 bg-[#F59E0B] hover:bg-amber-400 text-[#0D0E12] font-black py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Edit / Change Bill Items
+          </button>
+        )}
         <div className="grid grid-cols-3 gap-2">
           <button onClick={onShare} className="bg-emerald-950/60 border border-[#10B981]/50 text-[#10B981] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1"><Share2 className="w-3.5 h-3.5" /> Share</button>
           <button onClick={onPrint} className="bg-[#1F222A] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1"><Printer className="w-3.5 h-3.5" /> Print</button>
