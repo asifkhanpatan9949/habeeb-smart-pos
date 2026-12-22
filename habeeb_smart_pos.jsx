@@ -755,7 +755,8 @@ export default function App() {
 
   // Complete & Save Bill + Deduct Raw Chicken Stock + Play Sound + Success Overlay
   const handleCompleteBill = (paymentPayload) => {
- const newBillId = editingBillMeta ? `${editingBillMeta.id}-ED` : generateBillId(bills);
+ const newBillId = editingBillMeta ? editingBillMeta.id : generateBillId(bills);
+
     const createdAt = editingBillMeta ? editingBillMeta.createdAt : new Date().toISOString();
     const { dateKey, monthKey, displayDate, displayTime } = editingBillMeta
       ? {
@@ -870,7 +871,11 @@ export default function App() {
       ]);
     }
 
-    setBills((prev) => [billRecord, ...prev]);
+    setBills((prev) => {
+  const cleaned = editingBillMeta ? prev.filter((b) => b.id !== editingBillMeta.id) : prev;
+  return [billRecord, ...cleaned];
+});
+
     addAuditLog('BILL_CREATED', `${newBillId} • ${formatINR(netPayablePaise)} • ${paymentPayload.primaryMethod}`);
     setCart([]);
     setDiscountInput('');
@@ -1010,14 +1015,9 @@ export default function App() {
       return { ...prev, normalGrams: norm, bonelessGrams: bone };
     });
 
-    // 2. Mark old bill as CANCELLED (Edited) so sales don't double-count
-    setBills((prev) =>
-      prev.map((b) =>
-        b.id === bill.id
-          ? { ...b, status: 'CANCELLED', cancelReason: 'Edited & re-billed', cancelledAt: new Date().toISOString() }
-          : b
-      )
-    );
+     // 2. Remove old bill completely so no duplicate CANCELLED entry remains
+ setBills((prev) => prev.filter((b) => b.id !== bill.id));
+
 
     // 3. Load bill items back into Cart & open Billing tab
     const restoredCart = (bill.items || []).map((it, idx) => ({
