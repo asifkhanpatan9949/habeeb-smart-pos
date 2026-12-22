@@ -46,6 +46,9 @@ const STORAGE_KEYS = {
   SETTINGS: 'hfc_pos_settings_v3',
     LOGIN_LOGS: 'hfc_pos_login_logs_v3',
   ACTIVE_SESSIONS: 'hfc_pos_active_sessions_v3',
+    CURRENT_USER: 'hfc_pos_current_user_v3',
+  DRAFT_CART: 'hfc_pos_draft_cart_v3',
+
 };
 
 const STAFF_ROLES = [
@@ -452,7 +455,7 @@ export default function App() {
   const [stock, setStock] = useState(() => safeLoad(STORAGE_KEYS.STOCK, DEFAULT_STOCK));
   const [openingLogs, setOpeningLogs] = useState(() => safeLoad(STORAGE_KEYS.OPENING_LOGS, []));
   const [auditLogs, setAuditLogs] = useState(() => safeLoad(STORAGE_KEYS.AUDIT_LOGS, []));
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => safeLoad(STORAGE_KEYS.CURRENT_USER, null));
   const [loginLogs, setLoginLogs] = useState(() => safeLoad(STORAGE_KEYS.LOGIN_LOGS, []));
   const [activeSessions, setActiveSessions] = useState(() => safeLoad(STORAGE_KEYS.ACTIVE_SESSIONS, {}));
 
@@ -463,10 +466,10 @@ export default function App() {
   const [orderType, setOrderType] = useState('Take Away');
   const [now, setNow] = useState(new Date());
   const [toast, setToast] = useState(null);
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => !sessionStorage.getItem('hfc_splash_shown'));
 
   // Cart
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => safeLoad(STORAGE_KEYS.DRAFT_CART, []));
   const [discountInput, setDiscountInput] = useState('');
   const [editingBillMeta, setEditingBillMeta] = useState(null);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
@@ -485,6 +488,9 @@ export default function App() {
   // Persist to localStorage
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.LOGIN_LOGS, JSON.stringify(loginLogs)); }, [loginLogs]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSIONS, JSON.stringify(activeSessions)); }, [activeSessions]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(currentUser)); }, [currentUser]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.DRAFT_CART, JSON.stringify(cart)); }, [cart]);
+
 
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(menu)); }, [menu]);
   useEffect(() => { localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills)); }, [bills]);
@@ -1051,7 +1057,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0D0E12] text-white font-sans flex selection:bg-[#DC2626] selection:text-white">
             {showSplash && (
-        <BrandSplashScreen onFinish={() => setShowSplash(false)} />
+                <BrandSplashScreen onFinish={() => { sessionStorage.setItem('hfc_splash_shown', '1'); setShowSplash(false); }} />
+
       )}
 
       {/* TOAST */}
