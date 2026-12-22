@@ -2101,60 +2101,207 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
 // 9. DASHBOARD, RECORDS, UDHAAR, SWIGGY, MENU, SETTINGS
 // ==========================================
 function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
+  const [period, setPeriod] = useState('TODAY');
+  const [fromDate, setFromDate] = useState(getTodayISO());
+  const [toDate, setToDate] = useState(getTodayISO());
+
+  const periodOptions = [
+    { id: 'TODAY', label: 'Today' },
+    { id: 'YESTERDAY', label: 'Yesterday' },
+    { id: 'LAST_7', label: '7 Days' },
+    { id: 'THIS_MONTH', label: 'This Month' },
+    { id: 'LAST_1Y', label: '1 Year' },
+    { id: 'ALL', label: 'All Time' },
+    { id: 'CUSTOM', label: 'Custom Range' },
+  ];
+
   const stats = useMemo(() => {
     const today = getTodayISO();
+    const yesterday = getYesterdayISO();
+    const monthKey = today.slice(0, 7);
+
+    const d7 = new Date();
+    d7.setDate(d7.getDate() - 6);
+    const weekISO = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, '0')}-${String(d7.getDate()).padStart(2, '0')}`;
+
+    const d1y = new Date();
+    d1y.setFullYear(d1y.getFullYear() - 1);
+    const yearISO = `${d1y.getFullYear()}-${String(d1y.getMonth() + 1).padStart(2, '0')}-${String(d1y.getDate()).padStart(2, '0')}`;
+
     const activeBills = bills.filter((b) => b.status !== 'CANCELLED');
-    const todayBills = activeBills.filter((b) => b.date === today);
 
-    let todayGross = 0, todayDiscount = 0, todayNet = 0;
-    let cashCol = 0, upiCol = 0, swiggyCol = 0;
-    const itemMap = {};
+    const periodBills = activeBills.filter((b) => {
+      if (period === 'TODAY') return b.date === today;
+      if (period === 'YESTERDAY') return b.date === yesterday;
+      if (period === 'LAST_7') return b.date >= weekISO && b.date <= today;
+      if (period === 'THIS_MONTH') return (b.monthKey || b.date.slice(0, 7)) === monthKey;
+      if (period === 'LAST_1Y') return b.date >= yearISO && b.date <= today;
+      if (period === 'CUSTOM') return b.date >= fromDate && b.date <= toDate;
+      return true;
+    });
 
-    activeBills.forEach((b) => b.items.forEach((i) => { itemMap[i.name] = (itemMap[i.name] || 0) + i.totalPaise; }));
-    todayBills.forEach((b) => {
-      todayGross += b.grossPaise; todayDiscount += b.discountPaise; todayNet += b.netPaise;
-      b.payments.forEach((p) => {
+    let totalGross = 0;
+    let totalDiscount = 0;
+    let totalNet = 0;
+    let cashCol = 0;
+    let upiCol = 0;
+    let swiggyCol = 0;
+    let udhaarCol = 0;
+
+    // Fried Chicken Combined Category (Fried Chicken weight + Wings + Lollipops + Leg Piece)
+    let fcCatGrams = 0;
+    let fcCatPaise = 0;
+    const fcSubBreakdown = {};
+
+    // French Fries Combined (Small + Large)
+    let friesSmallQty = 0;
+    let friesSmallPaise = 0;
+    let friesLargeQty = 0;
+    let friesLargePaise = 0;
+
+    // Every individual item breakdown
+    const itemStatsMap = {};
+
+    const addItemStat = (key, meta) => {
+      if (!itemStatsMap[key]) {
+        itemStatsMap[key] = {
+          key,
+          name: meta.name,
+          category: meta.category,
+          isWeight: meta.isWeight,
+          grams: 0,
+          qty: 0,
+          paise: 0,
+        };
+      }
+      itemStatsMap[key].grams += meta.grams || 0;
+      itemStatsMap[key].qty += meta.qty || 0;
+      itemStatsMap[key].paise += meta.paise || 0;
+    };
+
+    periodBills.forEach((b) => {
+      totalGross += b.grossPaise || 0;
+      totalDiscount += b.discountPaise || 0;
+      totalNet += b.netPaise || 0;
+
+      (b.payments || []).forEach((p) => {
         if (p.method === 'Cash') cashCol += p.amountPaise;
         else if (p.method === 'PhonePe UPI') upiCol += p.amountPaise;
         else if (p.method === 'Swiggy Online') swiggyCol += p.amountPaise;
+        else if (p.method === 'Customer Credit / Udhaar' || p.method === 'Udhaar') udhaarCol += p.amountPaise;
+      });
+
+      (b.items || []).forEach((it) => {
+        const rawName = (it.name || '').trim();
+        const lower = rawName.toLowerCase();
+        const isWeight = it.type === 'weight';
+        const itemGrams = isWeight ? (it.weightGrams || 0) : (it.deductGrams || 0) * (it.qty || 1);
+        const itemQty = isWeight ? 1 : (it.qty || 1);
+        const itemPaise = it.totalPaise || 0;
+
+        const isFriedChickenCat =
+          lower.includes('fried chicken') ||
+          lower.includes('wing') ||
+          lower.includes('lollipop') ||
+          lower.includes('leg piece');
+
+        if (isFriedChickenCat) {
+          fcCatGrams += itemGrams;
+          fcCatPaise += itemPaise;
+          if (!fcSubBreakdown[rawName]) {
+            fcSubBreakdown[rawName] = { name: rawName, isWeight, grams: 0, qty: 0, paise: 0 };
+          }
+          fcSubBreakdown[rawName].grams += itemGrams;
+          fcSubBreakdown[rawName].qty += itemQty;
+          fcSubBreakdown[rawName].paise += itemPaise;
+        }
+
+        if (lower.includes('french fries')) {
+          if (lower.includes('large') || it.sizeLabel === 'Large') {
+            friesLargeQty += itemQty;
+            friesLargePaise += itemPaise;
+          } else {
+            friesSmallQty += itemQty;
+            friesSmallPaise += itemPaise;
+          }
+          addItemStat('French Fries (All)', {
+            name: 'French Fries (Small + Large)',
+            category: 'Sides',
+            isWeight: false,
+            grams: 0,
+            qty: itemQty,
+            paise: itemPaise,
+          });
+        } else if (isFriedChickenCat) {
+          addItemStat(rawName, {
+            name: rawName,
+            category: 'Fried Chicken Category',
+            isWeight,
+            grams: itemGrams,
+            qty: itemQty,
+            paise: itemPaise,
+          });
+        } else {
+          addItemStat(rawName, {
+            name: rawName,
+            category: isWeight ? 'Boneless By Weight' : 'Fast Food / Packs',
+            isWeight,
+            grams: itemGrams,
+            qty: itemQty,
+            paise: itemPaise,
+          });
+        }
       });
     });
 
+    const rankedItems = Object.values(itemStatsMap).sort((a, b) => b.paise - a.paise);
+    const maxVal = rankedItems[0]?.paise || 1;
     const totalOutstanding = customers.reduce((s, c) => s + Math.max(0, c.totalCreditPaise - c.totalRepaidPaise), 0);
-    const bestSellers = Object.entries(itemMap).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    return { todayGross, todayDiscount, todayNet, billCount: todayBills.length, cashCol, upiCol, swiggyCol, totalOutstanding, bestSellers, maxVal: bestSellers[0]?.[1] || 1 };
-  }, [bills, customers]);
-    const todayISO = getTodayISO();
+
+    const monthMap = {};
+    activeBills.forEach((b) => {
+      const mKey = b.monthKey || (b.date ? b.date.slice(0, 7) : 'Unknown');
+      if (!monthMap[mKey]) monthMap[mKey] = { monthKey: mKey, bills: 0, netPaise: 0 };
+      monthMap[mKey].bills += 1;
+      monthMap[mKey].netPaise += b.netPaise || 0;
+    });
+    const monthlySummary = Object.values(monthMap).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+    return {
+      totalGross,
+      totalDiscount,
+      totalNet,
+      billCount: periodBills.length,
+      cashCol,
+      upiCol,
+      swiggyCol,
+      udhaarCol,
+      totalOutstanding,
+      fcCatGrams,
+      fcCatPaise,
+      fcSubList: Object.values(fcSubBreakdown).sort((a, b) => b.paise - a.paise),
+      friesSmallQty,
+      friesSmallPaise,
+      friesLargeQty,
+      friesLargePaise,
+      friesTotalPaise: friesSmallPaise + friesLargePaise,
+      rankedItems,
+      maxVal,
+      monthlySummary,
+    };
+  }, [bills, customers, period, fromDate, toDate]);
+
+  const todayISO = getTodayISO();
   const todayValidBills = bills.filter((b) => b.date === todayISO && b.status !== 'CANCELLED');
   const todaySalesPaise = todayValidBills.reduce((s, b) => s + b.netPaise, 0);
-  const todayCashPaise = todayValidBills.reduce(
-    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Cash').reduce((a, p) => a + p.amountPaise, 0),
-    0
-  );
-  const todayUpiPaise = todayValidBills.reduce(
-    (s, b) => s + (b.payments || []).filter((p) => p.method === 'PhonePe UPI').reduce((a, p) => a + p.amountPaise, 0),
-    0
-  );
-  const todayUdhaarPaise = todayValidBills.reduce(
-    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Udhaar').reduce((a, p) => a + p.amountPaise, 0),
-    0
-  );
-  const todaySwiggyPaise = todayValidBills.reduce(
-    (s, b) => s + (b.payments || []).filter((p) => p.method === 'Swiggy Online').reduce((a, p) => a + p.amountPaise, 0),
-    0
-  );
 
-  // Today's Raw Chicken Cost from Opening Stock Logs
   const todayOpening = openingLogs.find((log) => log.date === todayISO);
-  const openingCostRupees = todayOpening
-    ? (Number(todayOpening.normalKg || 0) * Number(todayOpening.normalRate || 0)) +
-      (Number(todayOpening.bonelessKg || 0) * Number(todayOpening.bonelessRate || 0))
+  const openingCostPaise = todayOpening
+    ? (todayOpening.normalCostPaise || 0) + (todayOpening.bonelessCostPaise || 0)
     : 0;
-  const openingCostPaise = Math.round(openingCostRupees * 100);
   const estProfitPaise = todaySalesPaise - openingCostPaise;
   const marginPct = todaySalesPaise > 0 ? Math.round((estProfitPaise / todaySalesPaise) * 100) : 0;
 
-  // Role-wise bill count
   const propCount = todayValidBills.filter((b) => (b.createdById || 'proprietor') === 'proprietor').length;
   const mgrCount = todayValidBills.filter((b) => b.createdById === 'manager').length;
   const staffCount = todayValidBills.filter((b) => b.createdById === 'staff').length;
@@ -2162,32 +2309,52 @@ function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
   const handleSendClosingReport = () => {
     const remNormal = ((stock?.normalGrams || 0) / 1000).toFixed(2);
     const remBoneless = ((stock?.bonelessGrams || 0) / 1000).toFixed(2);
+    const itemLines = stats.rankedItems.map((it) => {
+      const qtyLabel = it.isWeight ? formatKgGrams(it.grams) : `${it.qty} pcs`;
+      return `  • ${it.name}: ${qtyLabel} = ${formatINR(it.paise)}`;
+    });
+
     const reportLines = [
-      `*HABEEB FRIED CHICKEN — DAILY CLOSING REPORT*`,
-      `Date: ${todayISO}`,
+      `*HABEEB FRIED CHICKEN — SALES & ITEM REPORT*`,
+      `Period: ${period === 'CUSTOM' ? `${fromDate} to ${toDate}` : period}`,
       `----------------------------`,
-      `*Total Bills:* ${todayValidBills.length} (Prop: ${propCount} | Mgr: ${mgrCount} | Staff: ${staffCount})`,
-      `*Total Sales:* ${formatINR(todaySalesPaise)}`,
-      `  • Cash: ${formatINR(todayCashPaise)}`,
-      `  • PhonePe UPI: ${formatINR(todayUpiPaise)}`,
-      `  • Swiggy Online: ${formatINR(todaySwiggyPaise)}`,
-      `  • Udhaar: ${formatINR(todayUdhaarPaise)}`,
+      `*Total Bills:* ${stats.billCount} | *Net Sales:* ${formatINR(stats.totalNet)}`,
+      `  • Cash: ${formatINR(stats.cashCol)} | UPI: ${formatINR(stats.upiCol)}`,
       `----------------------------`,
-      `*Raw Chicken Cost:* ${formatINR(openingCostPaise)}`,
-      `*Est. Gross Profit:* ${formatINR(estProfitPaise)} (${marginPct}%)`,
+      `*Fried Chicken Category Total:* ${formatKgGrams(stats.fcCatGrams)} = ${formatINR(stats.fcCatPaise)}`,
+      `*French Fries:* Small ${stats.friesSmallQty} (${formatINR(stats.friesSmallPaise)}) + Large ${stats.friesLargeQty} (${formatINR(stats.friesLargePaise)}) = ${formatINR(stats.friesTotalPaise)}`,
+      `----------------------------`,
+      `*Item-Wise Breakdown:*`,
+      ...itemLines,
+      `----------------------------`,
+      `*Today's Chicken Cost:* ${formatINR(openingCostPaise)} | *Est. Profit:* ${formatINR(estProfitPaise)} (${marginPct}%)`,
       `*Closing Stock:* Normal ${remNormal} kg | Boneless ${remBoneless} kg`,
     ].join('\n');
 
     window.open(`https://wa.me/919392794379?text=${encodeURIComponent(reportLines)}`, '_blank');
   };
 
+  const handleExportItemCSV = () => {
+    const header = 'Rank,Item Name,Category,Quantity / Weight,Total Sales (INR),Tag\n';
+    const rows = stats.rankedItems.map((it, idx) => {
+      const qtyStr = it.isWeight ? formatKgGrams(it.grams) : `${it.qty} pcs`;
+      const tag = idx === 0 ? 'TOP SELLING' : idx === stats.rankedItems.length - 1 && stats.rankedItems.length > 1 ? 'LOW SELLING' : 'REGULAR';
+      return [idx + 1, `"${it.name}"`, `"${it.category}"`, `"${qtyStr}"`, (it.paise / 100).toFixed(2), tag].join(',');
+    });
+    const blob = new Blob([header + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `HFC_Item_Sales_${period}_${getTodayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const radius = 78, circ = 2 * Math.PI * radius;
-  const dashOffset = circ * (1 - Math.min(1, stats.todayNet / 1000000));
+  const dashOffset = circ * (1 - Math.min(1, stats.totalNet / 1000000));
 
   return (
     <div className="space-y-4 max-w-4xl mx-auto">
-            {/* DAILY PROFIT & CLOSE SHOP WHATSAPP REPORT CARD */}
       <div className="bg-gradient-to-br from-[#16181E] to-[#1E1316] border border-[#F59E0B]/40 rounded-2xl p-4 space-y-3 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -2195,7 +2362,7 @@ function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
               Today&apos;s Profit &amp; Closing Summary
             </div>
             <div className="text-xs text-zinc-400 mt-0.5">
-              Sales {formatINR(todaySalesPaise)} − Chicken Cost {formatINR(openingCostPaise)}
+              Sales {formatINR(todaySalesPaise)} − Chicken Cost {formatINR(openingCostPaise)} • Bills: {todayValidBills.length} (P:{propCount} M:{mgrCount} S:{staffCount})
             </div>
           </div>
           <button
@@ -2203,7 +2370,7 @@ function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
             onClick={handleSendClosingReport}
             className="bg-[#10B981] hover:bg-emerald-500 text-black font-black text-xs px-3.5 py-2.5 rounded-xl shadow-lg flex items-center gap-1.5"
           >
-            <span>📲 Close Shop &amp; Send WhatsApp Report</span>
+            <span>📲 Send Complete WhatsApp Report</span>
           </button>
         </div>
 
@@ -2225,44 +2392,200 @@ function DashboardView({ bills, customers, openingLogs = [], stock = {} }) {
         </div>
       </div>
 
-      <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="w-5 h-5 text-[#F59E0B]" /> Live Analytics</h2>
-      <div className="bg-[#16181E] border border-[#2A2D38] rounded-3xl p-6 flex flex-col items-center">
-        <div className="relative w-48 h-48 flex items-center justify-center">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-black flex items-center gap-2">
+          <BarChart3 className="w-5 h-5 text-[#F59E0B]" /> Item-Wise Sales Analytics
+        </h2>
+        <button
+          onClick={handleExportItemCSV}
+          className="bg-[#16181E] border border-[#10B981]/50 text-[#10B981] text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+        >
+          <Download className="w-3.5 h-3.5" /> Export Item CSV
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {periodOptions.map((opt) => (
+          <button
+            key={opt.id}
+            onClick={() => setPeriod(opt.id)}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border ${
+              period === opt.id
+                ? 'bg-[#F59E0B] border-[#F59E0B] text-[#0D0E12]'
+                : 'bg-[#16181E] border-[#2A2D38] text-zinc-400'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {period === 'CUSTOM' && (
+        <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3 grid grid-cols-2 gap-2.5 text-xs">
+          <div>
+            <label className="text-[10px] text-zinc-400 block mb-1">From Date</label>
+            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-full bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-1.5 outline-none" />
+          </div>
+          <div>
+            <label className="text-[10px] text-zinc-400 block mb-1">To Date</label>
+            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="w-full bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-1.5 outline-none" />
+          </div>
+        </div>
+      )}
+
+      <div className="bg-[#16181E] border border-[#2A2D38] rounded-3xl p-5 flex flex-col items-center">
+        <div className="relative w-44 h-44 flex items-center justify-center">
           <svg className="w-full h-full -rotate-90" viewBox="0 0 180 180">
-            <defs><linearGradient id="hfcG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#F59E0B" /><stop offset="100%" stopColor="#DC2626" /></linearGradient></defs>
+            <defs>
+              <linearGradient id="hfcG" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#DC2626" />
+              </linearGradient>
+            </defs>
             <circle cx="90" cy="90" r={radius} fill="none" stroke="#1F222A" strokeWidth="14" />
             <circle cx="90" cy="90" r={radius} fill="none" stroke="url(#hfcG)" strokeWidth="14" strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={dashOffset} />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Today's Net</span>
-            <span className="text-2xl font-black mt-0.5">{formatINR(stats.todayNet)}</span>
-            <span className="text-[10px] font-bold text-[#F59E0B] mt-1">Gross {formatINR(stats.todayGross)}</span>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Net Sales</span>
+            <span className="text-2xl font-black mt-0.5">{formatINR(stats.totalNet)}</span>
+            <span className="text-[10px] font-bold text-[#F59E0B] mt-1">{stats.billCount} Bills</span>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3.5"><div className="text-[10px] font-bold text-zinc-400">Bills</div><div className="text-xl font-black mt-0.5">{stats.billCount}</div></div>
         <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3.5"><div className="text-[10px] font-bold text-zinc-400">Cash</div><div className="text-xl font-black text-[#10B981] mt-0.5">{formatINR(stats.cashCol)}</div></div>
         <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3.5"><div className="text-[10px] font-bold text-zinc-400">PhonePe UPI</div><div className="text-xl font-black text-[#F59E0B] mt-0.5">{formatINR(stats.upiCol)}</div></div>
+        <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3.5"><div className="text-[10px] font-bold text-zinc-400">Swiggy</div><div className="text-xl font-black text-orange-400 mt-0.5">{formatINR(stats.swiggyCol)}</div></div>
         <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-3.5"><div className="text-[10px] font-bold text-zinc-400">Udhaar Due</div><div className="text-xl font-black text-[#DC2626] mt-0.5">{formatINR(stats.totalOutstanding)}</div></div>
       </div>
 
-      <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-4 space-y-2.5">
-        <h3 className="text-sm font-black text-[#F59E0B]">Best-Selling Items</h3>
-        {stats.bestSellers.map(([name, paise]) => (
-          <div key={name} className="space-y-1">
-            <div className="flex justify-between text-xs font-bold"><span>{name}</span><span className="text-[#10B981]">{formatINR(paise)}</span></div>
-            <div className="w-full h-2 bg-[#0D0E12] rounded-full overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-[#DC2626] to-[#F59E0B]" style={{ width: `${Math.max(5, (paise / stats.maxVal) * 100)}%` }} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="bg-[#16181E] border border-[#F59E0B]/40 rounded-2xl p-4 space-y-2.5">
+          <div className="flex justify-between items-start">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-wider text-[#F59E0B]">Fried Chicken Category Total</div>
+              <div className="text-xs text-zinc-400">Fried Chicken + Wings + Lollipops + Leg</div>
+            </div>
+            <div className="text-right">
+              <div className="text-lg font-black text-white">{formatINR(stats.fcCatPaise)}</div>
+              <div className="text-xs font-black text-[#10B981]">{formatKgGrams(stats.fcCatGrams)}</div>
             </div>
           </div>
-        ))}
+          {stats.fcSubList.length > 0 && (
+            <div className="pt-2 border-t border-[#2A2D38] space-y-1">
+              {stats.fcSubList.map((sub) => (
+                <div key={sub.name} className="flex justify-between text-[11px] bg-[#0D0E12] px-2.5 py-1.5 rounded-lg">
+                  <span className="text-zinc-300 font-bold">
+                    {sub.name} ({sub.isWeight ? formatKgGrams(sub.grams) : `${sub.qty} pack • ${formatKgGrams(sub.grams)}`})
+                  </span>
+                  <span className="text-[#F59E0B] font-black">{formatINR(sub.paise)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-[#16181E] border border-blue-400/40 rounded-2xl p-4 space-y-2.5">
+          <div className="flex justify-between items-start">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-wider text-blue-300">French Fries Total</div>
+              <div className="text-xs text-zinc-400">Small (₹70) + Large (₹120) Combined</div>
+            </div>
+            <div className="text-right">
+              <div className="text-lg font-black text-white">{formatINR(stats.friesTotalPaise)}</div>
+              <div className="text-xs font-black text-blue-300">{stats.friesSmallQty + stats.friesLargeQty} packs</div>
+            </div>
+          </div>
+          <div className="pt-2 border-t border-[#2A2D38] space-y-1">
+            <div className="flex justify-between text-[11px] bg-[#0D0E12] px-2.5 py-1.5 rounded-lg">
+              <span className="text-zinc-300 font-bold">Small (₹70) × {stats.friesSmallQty}</span>
+              <span className="text-[#F59E0B] font-black">{formatINR(stats.friesSmallPaise)}</span>
+            </div>
+            <div className="flex justify-between text-[11px] bg-[#0D0E12] px-2.5 py-1.5 rounded-lg">
+              <span className="text-zinc-300 font-bold">Large (₹120) × {stats.friesLargeQty}</span>
+              <span className="text-[#F59E0B] font-black">{formatINR(stats.friesLargePaise)}</span>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-4 space-y-3">
+        <div className="flex justify-between items-center">
+          <h3 className="text-sm font-black text-[#F59E0B]">Complete Item-Wise Sales (Top to Low)</h3>
+          <span className="text-[10px] text-zinc-400 font-bold">{stats.rankedItems.length} items sold</span>
+        </div>
+
+        {stats.rankedItems.length === 0 ? (
+          <p className="text-xs text-zinc-500 py-4 text-center">Is period mein koi sale record nahi hai.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {stats.rankedItems.map((it, idx) => {
+              const isTop = idx === 0;
+              const isLow = idx === stats.rankedItems.length - 1 && stats.rankedItems.length > 1;
+              const qtyDisplay = it.isWeight
+                ? `${formatKgGrams(it.grams)}`
+                : `${it.qty} pcs${it.grams > 0 ? ` (${formatKgGrams(it.grams)})` : ''}`;
+
+              return (
+                <div key={it.key} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl p-3 space-y-1.5">
+                  <div className="flex justify-between items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-black text-zinc-500">#{idx + 1}</span>
+                      <span className="text-xs font-black text-white truncate">{it.name}</span>
+                      {isTop && (
+                        <span className="text-[9px] font-black bg-emerald-950 text-[#10B981] border border-[#10B981]/50 px-1.5 py-0.5 rounded">
+                          🔥 TOP SELL
+                        </span>
+                      )}
+                      {isLow && (
+                        <span className="text-[9px] font-black bg-red-950 text-red-300 border border-[#DC2626]/50 px-1.5 py-0.5 rounded">
+                          📉 LOW SELL
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-xs font-black text-[#10B981]">{formatINR(it.paise)}</span>
+                    </div>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-zinc-400">
+                    <span>Sold Quantity: <strong className="text-[#F59E0B]">{qtyDisplay}</strong></span>
+                    <span>{stats.totalNet > 0 ? `${Math.round((it.paise / stats.totalNet) * 100)}% of sales` : ''}</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#16181E] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#DC2626] to-[#F59E0B]"
+                      style={{ width: `${Math.max(5, (it.paise / stats.maxVal) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {stats.monthlySummary.length > 0 && (
+        <div className="bg-[#16181E] border border-[#2A2D38] rounded-2xl p-4 space-y-2.5">
+          <h3 className="text-sm font-black text-[#F59E0B]">Month-Wise Complete Sales Record</h3>
+          <div className="space-y-1.5">
+            {stats.monthlySummary.map((m) => (
+              <div key={m.monthKey} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-3 py-2 flex justify-between items-center text-xs">
+                <div>
+                  <span className="font-mono font-black text-white">{m.monthKey}</span>
+                  <span className="text-zinc-400 ml-2">({m.bills} bills)</span>
+                </div>
+                <span className="font-black text-[#10B981]">{formatINR(m.netPaise)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
+      
 function RecordsView({ bills, onSelectBill, onShowToast }) {
   const [filter, setFilter] = useState('TODAY');
   const [customDate, setCustomDate] = useState(getTodayISO());
