@@ -48,6 +48,8 @@ const STORAGE_KEYS = {
   ACTIVE_SESSIONS: 'hfc_pos_active_sessions_v3',
     CURRENT_USER: 'hfc_pos_current_user_v3',
   DRAFT_CART: 'hfc_pos_draft_cart_v3',
+    BIOMETRIC_CREDS: 'hfc_pos_biometric_creds_v3',
+
 
 };
 
@@ -2695,12 +2697,126 @@ function BrandSplashScreen({ onFinish }) {
   );
 }
 // ==========================================
-// 3-ROLE PIN LOGIN SCREEN
+// 3-ROLE PIN + FINGERPRINT LOGIN SCREEN
 // ==========================================
 function PinLoginScreen({ roles, activeSessions, onLogin }) {
   const [selectedRole, setSelectedRole] = useState(roles[0]);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [bioCreds, setBioCreds] = useState(() => safeLoad(STORAGE_KEYS.BIOMETRIC_CREDS, {}));
+  const [bioBusy, setBioBusy] = useState(false);
+
+  const supportsWebAuthn =
+    typeof window !== 'undefined' &&
+    window.PublicKeyCredential &&
+    navigator.credentials &&
+    window.isSecureContext;
+
+  const hasSavedFingerprint = !!bioCreds?.[selectedRole.id];
+
+  const bufferToBase64 = (buf) => {
+    const bytes = new Uint8Array(buf);
+    let str = '';
+    for (let i = 0; i < bytes.byteLength; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str);
+  };
+
+  const base64ToBuffer = (b64) => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  };
+
+  const handleRegisterFingerprint = async () => {
+    if (!supportsWebAuthn) {
+      setError('Is browser/device par Fingerprint support available nahi hai.');
+      return;
+    }
+    if (pin !== selectedRole.pin) {
+      setError(`Pehle ${selectedRole.name} ka PIN dalein, phir Fingerprint set karein.`);
+      return;
+    }
+    try {
+      setBioBusy(true);
+      setError('');
+      const challenge = new Uint8Array(32);
+      window.crypto.getRandomValues(challenge);
+      const userId = new TextEncoder().encode(`hfc_${selectedRole.id}`);
+
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: SHOP_NAME },
+          user: {
+            id: userId,
+            name: `${selectedRole.id}@habeebpos.local`,
+            displayName: `${selectedRole.name} - ${SHOP_NAME}`,
+          },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -257 },
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+          },
+          timeout: 60000,
+        },
+      });
+
+      if (cred?.rawId) {
+        const nextCreds = { ...bioCreds, [selectedRole.id]: bufferToBase64(cred.rawId) };
+        setBioCreds(nextCreds);
+        localStorage.setItem(STORAGE_KEYS.BIOMETRIC_CREDS, JSON.stringify(nextCreds));
+        setPin('');
+        onLogin(selectedRole);
+      }
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') {
+        setError('Fingerprint setup cancel hua ya fail hua.');
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleFingerprintUnlock = async () => {
+    const savedId = bioCreds?.[selectedRole.id];
+    if (!supportsWebAuthn || !savedId) return;
+    try {
+      setBioBusy(true);
+      setError('');
+      const challenge = new Uint8Array(32);
+      window.crypto.getRandomValues(challenge);
+
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          allowCredentials: [
+            {
+              type: 'public-key',
+              id: base64ToBuffer(savedId),
+              transports: ['internal'],
+            },
+          ],
+          userVerification: 'required',
+          timeout: 60000,
+        },
+      });
+
+      if (assertion) {
+        setPin('');
+        onLogin(selectedRole);
+      }
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') {
+        setError('Fingerprint match nahi hua — PIN se login karein.');
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -2721,7 +2837,7 @@ function PinLoginScreen({ roles, activeSessions, onLogin }) {
             <Flame className="w-6 h-6 text-[#F59E0B]" />
           </div>
           <h1 className="text-lg font-black">HABEEB <span className="text-[#F59E0B]">FRIED CHICKEN</span></h1>
-          <p className="text-xs text-zinc-400 mt-1">Counter Role chunein aur PIN dalein</p>
+          <p className="text-xs text-zinc-400 mt-1">Counter Role chunein — Fingerprint ya PIN se kholein</p>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -2744,6 +2860,18 @@ function PinLoginScreen({ roles, activeSessions, onLogin }) {
           })}
         </div>
 
+        {supportsWebAuthn && hasSavedFingerprint && (
+          <button
+            type="button"
+            disabled={bioBusy}
+            onClick={handleFingerprintUnlock}
+            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#10B981] to-[#059669] hover:from-[#34D399] hover:to-[#10B981] text-[#0D0E12] font-black text-sm shadow-lg flex items-center justify-center gap-2"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>{bioBusy ? 'Scanning Fingerprint...' : `UNLOCK ${selectedRole.name.toUpperCase()} WITH FINGERPRINT`}</span>
+          </button>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
             type="password"
@@ -2759,13 +2887,25 @@ function PinLoginScreen({ roles, activeSessions, onLogin }) {
             type="submit"
             className="w-full bg-gradient-to-r from-[#B91C1C] to-[#DC2626] font-black py-3.5 rounded-2xl text-sm shadow-lg"
           >
-            LOGIN AS {selectedRole.name.toUpperCase()}
+            LOGIN WITH PIN
           </button>
+
+          {supportsWebAuthn && !hasSavedFingerprint && (
+            <button
+              type="button"
+              disabled={bioBusy}
+              onClick={handleRegisterFingerprint}
+              className="w-full py-2.5 rounded-xl bg-[#0D0E12] border border-[#F59E0B]/50 text-[#F59E0B] font-bold text-xs flex items-center justify-center gap-1.5"
+            >
+              <span>👆 Enter PIN above &amp; Tap to Enable Fingerprint</span>
+            </button>
+          )}
         </form>
       </div>
     </div>
   );
 }
+
 
 // ==========================================
 // STAFF ACTIVITY & LOGIN LOGS VIEW
