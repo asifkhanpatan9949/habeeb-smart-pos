@@ -1958,9 +1958,17 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   const [splitUpi, setSplitUpi] = useState('');
   const [splitCredit, setSplitCredit] = useState('');
 
-  // Track initial txnId when Checkout opens so only NEW incoming UPI payments trigger auto-save
-  const initialTxnIdRef = useRef(latestUpiPayment?.txnId || '');
+    const initialTxnIdRef = useRef(latestUpiPayment?.txnId || '');
   const autoTriggeredRef = useRef(false);
+
+  // Reset baseline whenever user selects PhonePe UPI or Split Payment
+  useEffect(() => {
+    if (method === 'PhonePe UPI' || method === 'Split Payment') {
+      initialTxnIdRef.current = latestUpiPayment?.txnId || '';
+      autoTriggeredRef.current = false;
+    }
+  }, [method]);
+
 
   // Calculate expected UPI Paise (Full UPI mode OR Split remaining UPI)
   const expectedUpiPaise = useMemo(() => {
@@ -2163,6 +2171,10 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
                 <div className="text-[9px] text-zinc-500 mt-1">
                 Signal: {latestUpiPayment ? `${latestUpiPayment.rawText || latestUpiPayment.amountRupees} (${latestUpiPayment.txnId})` : 'Waiting...'}
               </div>
+                              <div className="text-[9px] text-zinc-600 font-mono mt-1">
+                Signal: {latestUpiPayment ? `${latestUpiPayment.rawText || latestUpiPayment.amountRupees || 'No text'} | ${latestUpiPayment.txnId}` : 'None'}
+              </div>
+
               </div>
               <div className="text-xs font-bold text-zinc-700 mt-1.5">UPI ID: <span className="font-mono text-[#5F259F]">{SHOP_UPI_ID}</span></div>
             </div>
