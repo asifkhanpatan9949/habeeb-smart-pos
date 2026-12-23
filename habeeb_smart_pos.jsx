@@ -516,6 +516,8 @@ export default function App() {
   const [syncReady, setSyncReady] = useState(false);
   const [dbRef, setDbRef] = useState(null);
   const isRemoteUpdate = useRef(false);
+  const [latestUpiPayment, setLatestUpiPayment] = useState(null);
+
 
   // 1. Connect to Firebase Firestore & Listen for live updates from other phones
   useEffect(() => {
@@ -548,6 +550,8 @@ export default function App() {
           if (Array.isArray(data.menu)) setMenu(data.menu);
           if (Array.isArray(data.loginLogs)) setLoginLogs(data.loginLogs);
           if (data.activeSessions && typeof data.activeSessions === 'object') setActiveSessions(data.activeSessions);
+          if (data.latestUpiPayment && typeof data.latestUpiPayment === 'object') setLatestUpiPayment(data.latestUpiPayment);
+
 
           setTimeout(() => { isRemoteUpdate.current = false; }, 300);
         }
@@ -1357,6 +1361,7 @@ export default function App() {
           billId={pendingBillId}
           grossPaise={grossSubtotalPaise} discountPaise={discountPaise} netPaise={netPayablePaise}
           orderType={orderType} customers={customers} onAddCustomer={handleAddCustomer}
+          latestUpiPayment={latestUpiPayment}
           onClose={() => setCheckoutOpen(false)} onComplete={handleCompleteBill}
         />
       )}
@@ -1937,7 +1942,10 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
 // ==========================================
 // 8. CHECKOUT MODAL WITH DEDICATED PHONEPE UPI QR SCANNER CARD
 // ==========================================
-function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType, customers, onAddCustomer, onClose, onComplete }) {
+  function CheckoutModal({
+  billId, grossPaise, discountPaise, netPaise, orderType,
+  customers, onAddCustomer, latestUpiPayment, onClose, onComplete,
+}) {
   const [method, setMethod] = useState(orderType === 'Swiggy' ? 'Swiggy Online' : 'Cash');
   const [txnRef, setTxnRef] = useState('');
   const [swiggyOrderId, setSwiggyOrderId] = useState('');
@@ -1949,6 +1957,103 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
   const [splitCash, setSplitCash] = useState('');
   const [splitUpi, setSplitUpi] = useState('');
   const [splitCredit, setSplitCredit] = useState('');
+
+  // Track modal open timestamp so purane notifications match na hon
+  const modalOpenedAtRef = useRef(Date.now());
+  const autoTriggeredRef = useRef(false);
+
+  // Calculate expected UPI Paise (Full UPI mode OR Split remaining UPI)
+  const expectedUpiPaise = useMemo(() => {
+    if (method === 'PhonePe UPI') return netPaise;
+    if (method === 'Split Payment') {
+      const manualUpi = toPaise(splitUpi);
+      if (manualUpi > 0) return manualUpi;
+      const cashP = toPaise(splitCash);
+      const credP = toPaise(splitCredit);
+      return Math.max(0, netPaise - cashP - credP);
+    }
+    return 0;
+  }, [method, netPaise, splitCash, splitUpi, splitCredit]);
+
+  // Auto-match incoming PhonePe Business notification from Firebase
+  useEffect(() => {
+    if (!latestUpiPayment || autoTriggeredRef.current) return;
+    if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
+    if (expectedUpiPaise <= 0) return;
+
+    const notifTime = Number(latestUpiPayment.timestamp || 0);
+    const notifPaise = toPaise(latestUpiPayment.amountRupees || 0);
+
+    // Must arrive AFTER Checkout modal opened, and match exact expected UPI amount
+    if (notifTime >= modalOpenedAtRef.current - 3000 && notifPaise === expectedUpiPaise) {
+      autoTriggeredRef.current = true;
+      const autoRef = latestUpiPayment.txnId || `AUTO-UPI-${notifTime}`;
+
+      if (method === 'PhonePe UPI') {
+        onComplete({
+          payments: [{ method: 'PhonePe UPI', amountPaise: netPaise, ref: autoRef }],
+          primaryMethod: 'PhonePe UPI',
+          totalPaidPaise: netPaise,
+          creditPaise: 0,
+          balancePaise: 0,
+          paymentStatus: 'PAID',
+          transactionRef: autoRef,
+          swiggyOrderId: '',
+          customerId: null,
+          customerName: '',
+        });
+      } else if (method === 'Split Payment') {
+        const c = toPaise(splitCash);
+        const cr = toPaise(splitCredit);
+        const u = expectedUpiPaise;
+
+        let customerId = selectedCustId || null;
+        let customerName = '';
+        if (cr > 0) {
+          if (showNewCust && newCustName.trim()) {
+            const created = onAddCustomer(newCustName, newCustMobile);
+            customerId = created.id;
+            customerName = created.name;
+          } else {
+            const found = customers.find((cust) => cust.id === customerId);
+            if (!found) {
+              // Customer pick nahi kiya to splitUpi box mein amount bhar kar ruk jayega
+              setSplitUpi(String(u / 100));
+              setTxnRef(autoRef);
+              return;
+            }
+            customerName = found.name;
+          }
+        }
+
+        const payments = [];
+        if (c > 0) payments.push({ method: 'Cash', amountPaise: c });
+        if (u > 0) payments.push({ method: 'PhonePe UPI', amountPaise: u, ref: autoRef });
+        if (cr > 0) payments.push({ method: 'Customer Credit / Udhaar', amountPaise: cr, ref: customerName });
+
+        const totalPaidPaise = c + u;
+        const balancePaise = Math.max(0, netPaise - totalPaidPaise);
+        const paymentStatus = totalPaidPaise >= netPaise ? 'PAID' : totalPaidPaise > 0 ? 'PARTIAL' : 'UNPAID';
+
+        onComplete({
+          payments,
+          primaryMethod: 'Split Payment',
+          totalPaidPaise,
+          creditPaise: cr,
+          balancePaise,
+          paymentStatus,
+          transactionRef: autoRef,
+          swiggyOrderId: '',
+          customerId,
+          customerName,
+        });
+      }
+    }
+  }, [
+    latestUpiPayment, method, expectedUpiPaise, netPaise,
+    splitCash, splitCredit, selectedCustId, showNewCust,
+    newCustName, newCustMobile, customers, onAddCustomer, onComplete,
+  ]);
 
   const methods = [
     { id: 'Cash', icon: Banknote, label: 'Cash' },
@@ -1981,11 +2086,14 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
     let creditPaise = 0;
 
     if (method === 'Split Payment') {
-      const c = toPaise(splitCash), u = toPaise(splitUpi), cr = toPaise(splitCredit);
+      const c = toPaise(splitCash);
+      const cr = toPaise(splitCredit);
+      const u = toPaise(splitUpi) > 0 ? toPaise(splitUpi) : Math.max(0, netPaise - c - cr);
       if (c > 0) payments.push({ method: 'Cash', amountPaise: c });
       if (u > 0) payments.push({ method: 'PhonePe UPI', amountPaise: u, ref: txnRef });
       if (cr > 0) payments.push({ method: 'Customer Credit / Udhaar', amountPaise: cr, ref: customerName });
-      totalPaidPaise = c + u; creditPaise = cr;
+      totalPaidPaise = c + u;
+      creditPaise = cr;
     } else if (method === 'Customer Credit / Udhaar') {
       payments.push({ method, amountPaise: netPaise, ref: customerName });
       creditPaise = netPaise;
@@ -2029,7 +2137,7 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
           })}
         </div>
 
-        {/* DEDICATED PHONEPE / UPI QR SCANNER CARD */}
+        {/* FULL PHONEPE UPI QR CARD */}
         {method === 'PhonePe UPI' ? (
           <div className="bg-white rounded-3xl overflow-hidden shadow-2xl mb-4 text-center">
             <div className="bg-[#5F259F] text-white px-4 py-2.5">
@@ -2042,11 +2150,14 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
                 <img
                   src={getUpiQrUrl(netPaise / 100, billId)}
                   alt="HABEEB FRIED CHICKEN UPI QR"
-                  className="w-52 h-52"
+                  className="w-48 h-48"
                 />
               </div>
-              <div className="text-xs font-bold text-zinc-700 mt-2">UPI ID: <span className="font-mono text-[#5F259F]">{SHOP_UPI_ID}</span></div>
-              <p className="text-[10px] text-zinc-500 mt-1">Confirm on PhonePe Soundbox, then tap button below</p>
+              <div className="mt-2.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[10px] font-black flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <span>Listening for PhonePe {formatINR(netPaise)} notification...</span>
+              </div>
+              <div className="text-xs font-bold text-zinc-700 mt-1.5">UPI ID: <span className="font-mono text-[#5F259F]">{SHOP_UPI_ID}</span></div>
             </div>
           </div>
         ) : (
@@ -2061,11 +2172,68 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
           <input type="text" value={swiggyOrderId} onChange={(e) => setSwiggyOrderId(e.target.value)} placeholder="Enter Swiggy Order ID" className="w-full mb-4 bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-3 py-2.5 text-sm outline-none" />
         )}
 
+        {/* SPLIT PAYMENT WITH LIVE REMAINING UPI QR + AUTO-DETECT */}
         {method === 'Split Payment' && (
-          <div className="grid grid-cols-3 gap-2 mb-4">
-            <input type="number" placeholder="Cash ₹" value={splitCash} onChange={(e) => setSplitCash(e.target.value)} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-2 text-xs font-bold outline-none" />
-            <input type="number" placeholder="UPI ₹" value={splitUpi} onChange={(e) => setSplitUpi(e.target.value)} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-2 text-xs font-bold outline-none" />
-            <input type="number" placeholder="Credit ₹" value={splitCredit} onChange={(e) => setSplitCredit(e.target.value)} className="bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-2 text-xs font-bold outline-none" />
+          <div className="space-y-3 mb-4">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-[9px] text-zinc-400 block mb-1">Cash ₹</label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={splitCash}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSplitCash(val);
+                    const rem = Math.max(0, netPaise - toPaise(val) - toPaise(splitCredit));
+                    setSplitUpi(rem > 0 ? String(rem / 100) : '');
+                  }}
+                  className="w-full bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-2 text-xs font-bold outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-[#F59E0B] block mb-1">Remaining UPI ₹</label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={splitUpi}
+                  onChange={(e) => setSplitUpi(e.target.value)}
+                  className="w-full bg-[#0D0E12] border border-[#F59E0B]/60 rounded-xl px-2.5 py-2 text-xs font-bold text-[#F59E0B] outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-zinc-400 block mb-1">Udhaar ₹</label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={splitCredit}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSplitCredit(val);
+                    const rem = Math.max(0, netPaise - toPaise(splitCash) - toPaise(val));
+                    setSplitUpi(rem > 0 ? String(rem / 100) : '');
+                  }}
+                  className="w-full bg-[#0D0E12] border border-[#2A2D38] rounded-xl px-2.5 py-2 text-xs font-bold outline-none"
+                />
+              </div>
+            </div>
+
+            {expectedUpiPaise > 0 && (
+              <div className="bg-white rounded-2xl p-3 text-center shadow-xl">
+                <div className="text-xs font-black text-[#5F259F] mb-1">
+                  Scan Remaining UPI: {formatINR(expectedUpiPaise)}
+                </div>
+                <img
+                  src={getUpiQrUrl(expectedUpiPaise / 100, `${billId}-SPLIT`)}
+                  alt="Split Remaining UPI QR"
+                  className="w-36 h-36 mx-auto border border-zinc-200 rounded-xl p-1"
+                />
+                <div className="mt-1.5 text-[10px] font-black text-emerald-700 flex items-center justify-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                  <span>Auto-saving when {formatINR(expectedUpiPaise)} received on PhonePe...</span>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2096,6 +2264,7 @@ function CheckoutModal({ billId, grossPaise, discountPaise, netPaise, orderType,
     </div>
   );
 }
+
 
 // ==========================================
 // 9. DASHBOARD, RECORDS, UDHAAR, SWIGGY, MENU, SETTINGS
