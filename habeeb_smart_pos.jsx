@@ -1958,8 +1958,8 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   const [splitUpi, setSplitUpi] = useState('');
   const [splitCredit, setSplitCredit] = useState('');
 
-  // Track modal open timestamp so purane notifications match na hon
-  const modalOpenedAtRef = useRef(Date.now());
+  // Track initial txnId when Checkout opens so only NEW incoming UPI payments trigger auto-save
+  const initialTxnIdRef = useRef(latestUpiPayment?.txnId || '');
   const autoTriggeredRef = useRef(false);
 
   // Calculate expected UPI Paise (Full UPI mode OR Split remaining UPI)
@@ -1981,18 +1981,17 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
     if (expectedUpiPaise <= 0) return;
 
-    const rawTs = Number(latestUpiPayment.timestamp || 0);
-    const notifTime = rawTs > 0 && rawTs < 100000000000 ? rawTs * 1000 : rawTs;
+    const currentTxnId = String(latestUpiPayment.txnId || '');
+    if (!currentTxnId || currentTxnId === initialTxnIdRef.current) return;
+
     const rawSource = String(latestUpiPayment.rawText || latestUpiPayment.amountRupees || '');
-    const amtMatch = rawSource.match(/(?:₹|Rs\.?)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
+    const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
     const cleanAmt = amtMatch ? amtMatch[1].replace(/,/g, '') : rawSource.replace(/[^0-9.]/g, '');
     const notifPaise = toPaise(cleanAmt);
 
-
-    // Must arrive AFTER Checkout modal opened, and match exact expected UPI amount
-    if (notifTime >= modalOpenedAtRef.current - 3000 && notifPaise === expectedUpiPaise) {
+    if (notifPaise === expectedUpiPaise) {
       autoTriggeredRef.current = true;
-      const autoRef = latestUpiPayment.txnId || `AUTO-UPI-${notifTime}`;
+      const autoRef = currentTxnId;
 
       if (method === 'PhonePe UPI') {
         onComplete({
@@ -2022,7 +2021,6 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
           } else {
             const found = customers.find((cust) => cust.id === customerId);
             if (!found) {
-              // Customer pick nahi kiya to splitUpi box mein amount bhar kar ruk jayega
               setSplitUpi(String(u / 100));
               setTxnRef(autoRef);
               return;
@@ -2059,6 +2057,7 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     splitCash, splitCredit, selectedCustId, showNewCust,
     newCustName, newCustMobile, customers, onAddCustomer, onComplete,
   ]);
+
 
   const methods = [
     { id: 'Cash', icon: Banknote, label: 'Cash' },
