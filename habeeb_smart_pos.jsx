@@ -1981,8 +1981,10 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
     if (expectedUpiPaise <= 0) return;
 
-    const notifTime = Number(latestUpiPayment.timestamp || 0);
-    const notifPaise = toPaise(latestUpiPayment.amountRupees || 0);
+const rawTs = Number(latestUpiPayment.timestamp || 0);
+const notifTime = rawTs > 0 && rawTs < 100000000000 ? rawTs * 1000 : rawTs;
+const cleanAmt = String(latestUpiPayment.amountRupees || '0').replace(/,/g, '').trim();
+const notifPaise = toPaise(cleanAmt);
 
     // Must arrive AFTER Checkout modal opened, and match exact expected UPI amount
     if (notifTime >= modalOpenedAtRef.current - 3000 && notifPaise === expectedUpiPaise) {
