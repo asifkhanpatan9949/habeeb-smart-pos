@@ -2160,6 +2160,9 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
               <div className="mt-2.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-[10px] font-black flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
                 <span>Listening for PhonePe {formatINR(netPaise)} notification...</span>
+                <div className="text-[9px] text-zinc-500 mt-1">
+                Signal: {latestUpiPayment ? `${latestUpiPayment.rawText || latestUpiPayment.amountRupees} (${latestUpiPayment.txnId})` : 'Waiting...'}
+              </div>
               </div>
               <div className="text-xs font-bold text-zinc-700 mt-1.5">UPI ID: <span className="font-mono text-[#5F259F]">{SHOP_UPI_ID}</span></div>
             </div>
