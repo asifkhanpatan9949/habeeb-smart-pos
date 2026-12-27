@@ -1988,13 +1988,25 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   const [splitUpi, setSplitUpi] = useState('');
   const [splitCredit, setSplitCredit] = useState('');
 
-    const autoTriggeredRef = useRef(false);
-  const initialRawRef = useRef(String(latestUpiPayment?.rawText || ''));
+  
+     const autoTriggeredRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
-  // Capture baseline when switching to PhonePe UPI or Split Payment
+  // Unique signature combining txnId + rawText so even repeated ₹1 tests work
+  const getSigKey = (upi) => {
+    if (!upi) return '';
+    return `${upi.txnId || ''}__${upi.rawText || ''}`;
+  };
+
+  const baselineSigRef = useRef(getSigKey(latestUpiPayment));
+
+  // Reset baseline whenever CheckoutModal opens or user switches to UPI / Split
   useEffect(() => {
     if (method === 'PhonePe UPI' || method === 'Split Payment') {
-      initialRawRef.current = String(latestUpiPayment?.rawText || '');
+      baselineSigRef.current = getSigKey(latestUpiPayment);
       autoTriggeredRef.current = false;
     }
   }, [method]);
@@ -2012,28 +2024,29 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     return 0;
   }, [method, netPaise, splitCash, splitUpi, splitCredit]);
 
-  // Auto-match incoming PhonePe Business notification from Firebase
+  // Auto-match incoming PhonePe Business notification from Firebase (<0.5s)
   useEffect(() => {
     if (!latestUpiPayment || autoTriggeredRef.current) return;
     if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
     if (expectedUpiPaise <= 0) return;
 
-    const currentRaw = String(latestUpiPayment.rawText || '');
-    if (!currentRaw || currentRaw === initialRawRef.current) return;
+    const currentSig = getSigKey(latestUpiPayment);
+    if (!currentSig || currentSig === baselineSigRef.current) return;
 
-    const amtMatch = currentRaw.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
+    const rawSource = String(latestUpiPayment.rawText || latestUpiPayment.amountRupees || '');
+    const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
     if (!amtMatch) return;
     const cleanAmt = amtMatch[1].replace(/,/g, '');
     const notifPaise = toPaise(cleanAmt);
 
     if (notifPaise === expectedUpiPaise) {
       autoTriggeredRef.current = true;
-      initialRawRef.current = currentRaw;
-      const phonePeIdMatch = currentRaw.match(/\b(T\d{15,})\b/);
+      baselineSigRef.current = currentSig;
+      const phonePeIdMatch = rawSource.match(/\b(T\d{15,})\b/);
       const autoRef = phonePeIdMatch ? phonePeIdMatch[1] : String(latestUpiPayment.txnId || `UPI-${Date.now()}`);
 
       if (method === 'PhonePe UPI') {
-        onComplete({
+        onCompleteRef.current({
           payments: [{ method: 'PhonePe UPI', amountPaise: netPaise, ref: autoRef }],
           primaryMethod: 'PhonePe UPI',
           totalPaidPaise: netPaise,
@@ -2077,7 +2090,7 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
         const balancePaise = Math.max(0, netPaise - totalPaidPaise);
         const paymentStatus = totalPaidPaise >= netPaise ? 'PAID' : totalPaidPaise > 0 ? 'PARTIAL' : 'UNPAID';
 
-        onComplete({
+        onCompleteRef.current({
           payments,
           primaryMethod: 'Split Payment',
           totalPaidPaise,
@@ -2094,11 +2107,10 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   }, [
     latestUpiPayment, method, expectedUpiPaise, netPaise,
     splitCash, splitCredit, selectedCustId, showNewCust,
-    newCustName, newCustMobile, customers, onAddCustomer, onComplete,
+    newCustName, newCustMobile, customers, onAddCustomer,
   ]);
-  
-
-
+   
+        
   const methods = [
     { id: 'Cash', icon: Banknote, label: 'Cash' },
     { id: 'PhonePe UPI', icon: Smartphone, label: 'UPI QR' },
