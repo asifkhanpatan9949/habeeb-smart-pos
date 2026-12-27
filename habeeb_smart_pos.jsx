@@ -8,7 +8,7 @@ import {
   Scale, AlertTriangle, MessageCircle, Cloud, Home, FileText, Package
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, getDoc, onSnapshot } from 'firebase/firestore';
 
 import brandLogoImg from './IMG_20261215_142927_923.jpg';
 
@@ -561,11 +561,41 @@ export default function App() {
         setSyncReady(true);
       });
 
-      return () => unsub();
+           // Dedicated ultra-fast listener on tiny upi_live node (<0.5s push)
+      const upiLiveRef = doc(db, 'pos_sync', 'upi_live');
+      const unsubUpi = onSnapshot(upiLiveRef, (snap) => {
+        if (snap.exists()) {
+          const upi = snap.data()?.latestUpiPayment;
+          if (upi && typeof upi === 'object') setLatestUpiPayment(upi);
+        }
+      });
+
+      return () => {
+        unsub();
+        unsubUpi();
+      };
+
     } catch (err) {
       console.error('Firebase init error:', err);
     }
   }, [firebaseCfg]);
+    // 300ms instant check on tiny upi_live node while CheckoutModal is open
+  useEffect(() => {
+    if (!checkoutOpen || !dbRef) return;
+    const upiLiveRef = doc(dbRef, 'pos_sync', 'upi_live');
+    const timer = setInterval(() => {
+      getDoc(upiLiveRef)
+        .then((snap) => {
+          if (snap.exists()) {
+            const upi = snap.data()?.latestUpiPayment;
+            if (upi && typeof upi === 'object') setLatestUpiPayment(upi);
+          }
+        })
+        .catch(() => {});
+    }, 300);
+    return () => clearInterval(timer);
+  }, [checkoutOpen, dbRef]);
+
 
   // 2. Push local changes to Firebase Firestore whenever Bills / Stock / Udhaar change
   useEffect(() => {
