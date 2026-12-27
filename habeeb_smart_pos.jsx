@@ -1988,17 +1988,24 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   const [splitUpi, setSplitUpi] = useState('');
   const [splitCredit, setSplitCredit] = useState('');
 
-    const initialTxnIdRef = useRef(latestUpiPayment?.txnId || '');
-  const autoTriggeredRef = useRef(false);
+    const autoTriggeredRef = useRef(false);
 
-  // Reset baseline whenever user selects PhonePe UPI or Split Payment
-  useEffect(() => {
-    if (method === 'PhonePe UPI' || method === 'Split Payment') {
-      initialTxnIdRef.current = latestUpiPayment?.txnId || '';
-      autoTriggeredRef.current = false;
-    }
-  }, [method]);
-
+  // Parse HHMMSS from "PP-211504" and verify it arrived within the last 120 seconds
+  const isFreshTxn = (txnIdStr) => {
+    const m = String(txnIdStr || '').match(/PP-(\d{2})(\d{2})(\d{2})/);
+    if (!m) return true;
+    const now = new Date();
+    const txnDate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      Number(m[1]),
+      Number(m[2]),
+      Number(m[3])
+    );
+    const diffSec = Math.abs((now.getTime() - txnDate.getTime()) / 1000);
+    return diffSec <= 120;
+  };
 
   // Calculate expected UPI Paise (Full UPI mode OR Split remaining UPI)
   const expectedUpiPaise = useMemo(() => {
@@ -2020,7 +2027,14 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     if (expectedUpiPaise <= 0) return;
 
     const currentTxnId = String(latestUpiPayment.txnId || '');
-    if (!currentTxnId || currentTxnId === initialTxnIdRef.current) return;
+    if (!currentTxnId) return;
+
+    // Skip if this exact txnId already saved a previous bill
+    const lastUsedTxn = localStorage.getItem('hfc_last_used_upi_txn') || '';
+    if (currentTxnId === lastUsedTxn) return;
+
+    // Ignore stale signals older than 2 minutes
+    if (!isFreshTxn(currentTxnId)) return;
 
     const rawSource = String(latestUpiPayment.rawText || latestUpiPayment.amountRupees || '');
     const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
@@ -2029,6 +2043,7 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
 
     if (notifPaise === expectedUpiPaise) {
       autoTriggeredRef.current = true;
+      localStorage.setItem('hfc_last_used_upi_txn', currentTxnId);
       const autoRef = currentTxnId;
 
       if (method === 'PhonePe UPI') {
@@ -2095,7 +2110,7 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     splitCash, splitCredit, selectedCustId, showNewCust,
     newCustName, newCustMobile, customers, onAddCustomer, onComplete,
   ]);
-
+  
 
   const methods = [
     { id: 'Cash', icon: Banknote, label: 'Cash' },
