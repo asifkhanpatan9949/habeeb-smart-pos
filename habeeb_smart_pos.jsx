@@ -1989,27 +1989,11 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   const [splitCredit, setSplitCredit] = useState('');
 
   
-     const autoTriggeredRef = useRef(false);
+  const autoTriggeredRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   useEffect(() => {
     onCompleteRef.current = onComplete;
   }, [onComplete]);
-
-  // Unique signature combining txnId + rawText so even repeated ₹1 tests work
-  const getSigKey = (upi) => {
-    if (!upi) return '';
-    return `${upi.txnId || ''}__${upi.rawText || ''}`;
-  };
-
-  const baselineSigRef = useRef(getSigKey(latestUpiPayment));
-
-  // Reset baseline whenever CheckoutModal opens or user switches to UPI / Split
-  useEffect(() => {
-    if (method === 'PhonePe UPI' || method === 'Split Payment') {
-      baselineSigRef.current = getSigKey(latestUpiPayment);
-      autoTriggeredRef.current = false;
-    }
-  }, [method]);
 
   // Calculate expected UPI Paise (Full UPI mode OR Split remaining UPI)
   const expectedUpiPaise = useMemo(() => {
@@ -2030,20 +2014,32 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
     if (expectedUpiPaise <= 0) return;
 
-    const currentSig = getSigKey(latestUpiPayment);
-    if (!currentSig || currentSig === baselineSigRef.current) return;
+    const txnKey = String(latestUpiPayment.txnId || '').trim();
+    if (!txnKey) return;
 
-    const rawSource = String(latestUpiPayment.rawText || latestUpiPayment.amountRupees || '');
-    const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
-    if (!amtMatch) return;
-    const cleanAmt = amtMatch[1].replace(/,/g, '');
-    const notifPaise = toPaise(cleanAmt);
+    // Skip only if this exact txnId was already consumed by a saved bill
+    const consumedList = safeLoad('hfc_consumed_upi_txns', []);
+    if (consumedList.includes(txnKey)) return;
 
-    if (notifPaise === expectedUpiPaise) {
+    // Check extracted amountRupees first, then fallback to regex on rawText
+    let notifPaise = 0;
+    const directAmt = String(latestUpiPayment.amountRupees || '').replace(/,/g, '').trim();
+    if (directAmt && !isNaN(Number(directAmt)) && Number(directAmt) > 0) {
+      notifPaise = toPaise(directAmt);
+    } else {
+      const rawSource = String(latestUpiPayment.rawText || '');
+      const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
+      if (amtMatch) notifPaise = toPaise(amtMatch[1].replace(/,/g, ''));
+    }
+
+    if (notifPaise > 0 && notifPaise === expectedUpiPaise) {
       autoTriggeredRef.current = true;
-      baselineSigRef.current = currentSig;
+      const nextConsumed = [txnKey, ...consumedList].slice(0, 50);
+      localStorage.setItem('hfc_consumed_upi_txns', JSON.stringify(nextConsumed));
+
+      const rawSource = String(latestUpiPayment.rawText || '');
       const phonePeIdMatch = rawSource.match(/\b(T\d{15,})\b/);
-      const autoRef = phonePeIdMatch ? phonePeIdMatch[1] : String(latestUpiPayment.txnId || `UPI-${Date.now()}`);
+      const autoRef = phonePeIdMatch ? phonePeIdMatch[1] : txnKey;
 
       if (method === 'PhonePe UPI') {
         onCompleteRef.current({
@@ -2109,7 +2105,6 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
     splitCash, splitCredit, selectedCustId, showNewCust,
     newCustName, newCustMobile, customers, onAddCustomer,
   ]);
-   
         
   const methods = [
     { id: 'Cash', icon: Banknote, label: 'Cash' },
