@@ -2009,33 +2009,32 @@ function SizeSelectionModal({ item, onClose, onSelect }) {
   }, [method, netPaise, splitCash, splitUpi, splitCredit]);
 
   // Auto-match incoming PhonePe Business notification from Firebase (<0.5s)
+  const usedTxnRef = useRef('');
+
+  // Auto-match incoming PhonePe Business notification from Firebase (<0.5s)
   useEffect(() => {
     if (!latestUpiPayment || autoTriggeredRef.current) return;
     if (method !== 'PhonePe UPI' && method !== 'Split Payment') return;
     if (expectedUpiPaise <= 0) return;
 
-    const txnKey = String(latestUpiPayment.txnId || '').trim();
-    if (!txnKey) return;
+    const rawSource = String(latestUpiPayment.rawText || '');
+    const txnKey = `${latestUpiPayment.txnId || ''}__${rawSource}`;
+    if (!txnKey || txnKey === usedTxnRef.current) return;
 
-    // Skip only if this exact txnId was already consumed by a saved bill
-    const consumedList = safeLoad('hfc_consumed_upi_txns', []);
-    if (consumedList.includes(txnKey)) return;
-
-    // Check extracted amountRupees first, then fallback to regex on rawText
+    // Extract rupees from amountRupees OR rawText (handles Rs 1, ₹1, Rs. 1.00)
     let notifPaise = 0;
     const directAmt = String(latestUpiPayment.amountRupees || '').replace(/,/g, '').trim();
     if (directAmt && !isNaN(Number(directAmt)) && Number(directAmt) > 0) {
       notifPaise = toPaise(directAmt);
     } else {
-      const rawSource = String(latestUpiPayment.rawText || '');
       const amtMatch = rawSource.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i);
       if (amtMatch) notifPaise = toPaise(amtMatch[1].replace(/,/g, ''));
     }
 
     if (notifPaise > 0 && notifPaise === expectedUpiPaise) {
       autoTriggeredRef.current = true;
-      const nextConsumed = [txnKey, ...consumedList].slice(0, 50);
-      localStorage.setItem('hfc_consumed_upi_txns', JSON.stringify(nextConsumed));
+      usedTxnRef.current = txnKey;
+
 
       const rawSource = String(latestUpiPayment.rawText || '');
       const phonePeIdMatch = rawSource.match(/\b(T\d{15,})\b/);
